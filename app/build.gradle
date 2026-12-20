@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'ru.merchhub.prototype'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ru.merchhub.prototype'
+        minSdk 24
+        targetSdk 35
+        versionCode 4
+        versionName '0.4'
+    }
+
+}

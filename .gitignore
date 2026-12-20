@@ -1,0 +1,31 @@
+# Android and Gradle intermediates
+.gradle/
+.idea/
+build/
+*.iml
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+*.log
+*.hprof
+# Local signing files, tokens, generated packages
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.properties.local
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+*.apk
+*.aab
+*.idsig
+/dist/
+# Local prototype notes and obsolete screenshot
+/emulator-check.png
+/Будущий перенос на iOS.md
