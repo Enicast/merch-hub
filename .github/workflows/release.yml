@@ -1,0 +1,78 @@
+name: Test published APK
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and verify the signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAG" ]]; then TAG=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName); fi
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'merch-hub-*.apk' -p SHA256SUMS
+          apk=(merch-hub-*.apk)
+          [[ ${#apk[@]} -eq 1 && ${apk[0]} =~ ^merch-hub-[1-9][0-9]*\.apk$ ]]
+          sha256sum --check SHA256SUMS
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs "$apk" | tee verified.txt
+          grep -Fiq 'SHA-256 digest: b6f3330133a1c7c2c39d86fb52f3000f14dcf207419e52931b49c7976e10088a' verified.txt
+          code=${apk#merch-hub-}
+          "$tools/aapt" dump badging "$apk" > package.txt
+          grep -F "package: name='ru.merchhub.app' versionCode='${code%.apk}' versionName='${TAG#v}'" package.txt
+      - name: Start clean Android 15 emulator
+        run: |
+          set -euo pipefail
+          image='system-images;android-35;default;x86_64'
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk/sdkmanager" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | "$sdk/avdmanager" create avd -n test -k "$image" -d pixel_5
+          if [[ ! -w /dev/kvm ]]; then sudo chgrp "$(id -gn)" /dev/kvm; fi
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb devices
+          adb shell input keyevent 82
+      - name: Launch app and check update control
+        run: |
+          set -euo pipefail
+          adb install merch-hub-*.apk
+          adb shell cmd package resolve-activity --brief ru.merchhub.app
+          adb shell am start -W -n ru.merchhub.app/ru.merchhub.prototype.MainActivity
+          sleep 5
+          adb exec-out screencap -p > home.png
+          adb shell uiautomator dump /sdcard/home.xml
+          adb pull /sdcard/home.xml home.xml
+          grep -q 'На сегодня' home.xml
+          grep -q 'Проверить обновления' home.xml
+          python3 - <<'PY'
+          import re, subprocess, xml.etree.ElementTree as ET
+          node = next(n for n in ET.parse("home.xml").iter("node") if n.get("content-desc") == "Проверить обновления")
+          x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get("bounds")))
+          subprocess.run(["adb", "shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2)], check=True)
+          PY
+          sleep 2
+          adb exec-out screencap -p > update.png
+          sleep 5
+          adb shell pidof ru.merchhub.app
+          adb logcat -d -b crash > crash.log
+          if grep -q 'Process: ru.merchhub.app,' crash.log; then cat crash.log; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-release-check
+          path: |
+            home.png
+            home.xml
+            update.png
+            crash.log
+          retention-days: 7
