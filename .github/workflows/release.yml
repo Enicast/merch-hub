@@ -36,6 +36,10 @@ jobs:
           image='system-images;android-35;default;x86_64'
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$sdk/sdkmanager" "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb version
+          adb start-server
           export ANDROID_USER_HOME="$HOME/.android"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           mkdir -p "$ANDROID_AVD_HOME"
@@ -48,7 +52,7 @@ jobs:
           if [[ ! -w /dev/kvm ]]; then sudo chgrp "$(id -gn)" /dev/kvm; fi
           "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
-          for attempt in {1..70}; do
+          for attempt in {1..50}; do
             if ! kill -0 "$emulator_pid" 2>/dev/null; then tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; fi
             if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
             sleep 3
@@ -56,6 +60,7 @@ jobs:
           adb shell getprop sys.boot_completed | grep -q 1 || { tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; }
           adb devices
           adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
       - name: Launch app and check update control
         run: |
           set -euo pipefail
