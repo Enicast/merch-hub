@@ -61,6 +61,11 @@ jobs:
           adb devices
           adb shell input keyevent 82
           adb shell wm dismiss-keyguard
+          curl -sS -H 'Accept: application/vnd.github+json' -H 'User-Agent: Merch-Hub-Android' -D - -o /dev/null "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" | grep -Ei 'HTTP/|x-ratelimit-(limit|remaining|reset)' || true
+          adb shell date -u
+          adb shell ping -c 1 -W 2 api.github.com || true
+          adb shell ping -c 1 -W 2 github.com || true
+          adb shell dumpsys connectivity | grep -E 'VALIDATED|DnsAddresses' | cut -c 1-210 | head -10 || true
       - name: Launch app and check update control
         run: |
           set -euo pipefail
@@ -85,6 +90,7 @@ jobs:
           adb exec-out screencap -p > result.png
           sleep 2.5
           adb shell pidof ru.merchhub.app
+          adb logcat -d | grep -iE 'UnknownHostException|SSLHandshakeException|NetworkSecurityConfig|api.github.com|No Network|dnsresolver' | tail -15 || true
           adb logcat -d -b crash > crash.log
           if grep -q 'Process: ru.merchhub.app,' crash.log; then cat crash.log; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
