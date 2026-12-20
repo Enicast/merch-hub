@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
+import static ru.merchhub.prototype.StoreUi.*;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
@@ -16,17 +17,11 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ImageView;
-import android.widget.HorizontalScrollView;
-import android.widget.Switch;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.ArrayAdapter;
@@ -44,9 +39,7 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
 import java.util.Locale;
-import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -55,7 +48,15 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     private static final String STORE = "merch_hub_native_v1";
     private static final int EXPORT_REQUEST = 201, PHOTO_REQUEST = 202;
-    private static final int PAPER=Color.rgb(248,243,234), CARD=Color.rgb(255,250,244), INK=Color.rgb(48,37,31), GREEN=Color.rgb(40,86,65), MUTED=Color.rgb(109,98,90), ACCENT=Color.rgb(187,105,69), LINE=Color.rgb(228,216,202);
+    private static final int GREEN = BLUE, ACCENT = ORANGE;
+    private StoreUi ui;
+    private CatalogScreen catalog;
+    private ProductPhotos photos;
+    private SaleScreen sale;
+    private String detailId, detailOrigin = "products";
+    private int returnPosition;
+    private String selectedShelf;
+    private boolean dataReadable = true;
     private JSONObject data;
     private ProductTags tags;
     private UpdateChecker updates;
@@ -72,7 +73,7 @@ public class MainActivity extends Activity {
         try {
             String saved=getSharedPreferences(STORE, MODE_PRIVATE).getString("data", null);
             data=saved == null ? demo() : new JSONObject(saved);
-        } catch (Exception e) { data=demo(); Toast.makeText(this,"Не удалось прочитать данные, показаны примеры",Toast.LENGTH_LONG).show(); }
+        } catch (Exception e) { dataReadable=false; data=demo(); Toast.makeText(this,"Не удалось прочитать данные, показаны примеры",Toast.LENGTH_LONG).show(); }
         try {
             tags = ProductTags.load(data);
         } catch (JSONException e) {
@@ -88,20 +89,26 @@ public class MainActivity extends Activity {
                 return insets;
             });
         }
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(20),dp(12),dp(20),dp(12));
-        header.addView(new AppIcon("brand",ACCENT),new LinearLayout.LayoutParams(dp(36),dp(36)));
-        TextView brand=text("Мерч-хаб",23,INK,true);LinearLayout.LayoutParams brandParams=new LinearLayout.LayoutParams(0,-2,1);brandParams.setMargins(dp(10),0,0,0);header.addView(brand,brandParams);
-        LinearLayout searchAction=column();searchAction.setGravity(Gravity.CENTER);searchAction.addView(new AppIcon("search",INK),new LinearLayout.LayoutParams(dp(24),dp(24)));searchAction.setContentDescription("Открыть каталог и поиск");searchAction.setOnClickListener(v->showPage("products"));header.addView(searchAction,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        ui = new StoreUi(this);
+        photos = new ProductPhotos(this);
         updates = new UpdateChecker(this);
-        LinearLayout updateAction = column();
-        updateAction.setGravity(Gravity.CENTER);
-        updateAction.addView(new AppIcon("updates", INK), new LinearLayout.LayoutParams(dp(24), dp(24)));
-        updateAction.setContentDescription("Проверить обновления");
-        updateAction.setOnClickListener(v -> updates.check(true));
-        header.addView(updateAction, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        root.addView(header);
-        body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        navigation=new LinearLayout(this);navigation.setOrientation(LinearLayout.HORIZONTAL);navigation.setBackgroundColor(CARD);navigation.setPadding(dp(3),dp(6),dp(3),dp(6));navigation.setElevation(dp(4));root.addView(navigation);
+        catalog = new CatalogScreen(this, bundle);
+        sale = new SaleScreen(this, bundle);
+        if (bundle != null) {
+            detailId = bundle.getString("detailId");
+            detailOrigin = bundle.getString("detailOrigin", "products");
+            selectedShelf = bundle.getString("selectedShelf");
+            returnPosition = bundle.getInt("returnPosition");
+        }
+        body = column();
+        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        navigation = new LinearLayout(this);
+        navigation.setBackground(shape(CARD, 0, 34));
+        navigation.setPadding(dp(4),dp(4),dp(4),dp(4));
+        navigation.setElevation(dp(4));
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-1,-2);
+        navParams.setMargins(dp(10),dp(4),dp(10),dp(9));
+        root.addView(navigation,navParams);
         setContentView(root);showPage(current);
     }
     @Override protected void onStart() {
@@ -109,9 +116,9 @@ public class MainActivity extends Activity {
         updates.check(false);
     }
 
-    private int dp(float v){return (int)(getResources().getDisplayMetrics().density*v+0.5f);}
+    int dp(float v){return (int)(getResources().getDisplayMetrics().density*v+0.5f);}
     /** Small line icons drawn at a real, accessible size independently of font glyphs. */
-    private final class AppIcon extends View {
+    final class AppIcon extends View {
         private final String kind; private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         AppIcon(String kind,int color){super(MainActivity.this);this.kind=kind;stroke.setColor(color);stroke.setStyle(Paint.Style.STROKE);stroke.setStrokeWidth(1.8f);stroke.setStrokeCap(Paint.Cap.ROUND);stroke.setStrokeJoin(Paint.Join.ROUND);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
         private void line(Canvas c,float x1,float y1,float x2,float y2){c.drawLine(x1,y1,x2,y2,stroke);}
@@ -119,8 +126,38 @@ public class MainActivity extends Activity {
             switch(kind){
                 case "home": {Path p=new Path();p.moveTo(3,10.5f);p.lineTo(12,3);p.lineTo(21,10.5f);p.moveTo(5.5f,9);p.lineTo(5.5f,20);p.lineTo(18.5f,20);p.lineTo(18.5f,9);p.moveTo(10,20);p.lineTo(10,14);p.lineTo(14,14);p.lineTo(14,20);canvas.drawPath(p,stroke);break;}
                 case "products": canvas.drawRoundRect(new RectF(3,3,10,10),1,1,stroke);canvas.drawRoundRect(new RectF(14,3,21,10),1,1,stroke);canvas.drawRoundRect(new RectF(3,14,10,21),1,1,stroke);canvas.drawRoundRect(new RectF(14,14,21,21),1,1,stroke);break;
-                case "shelves": canvas.drawRoundRect(new RectF(3,9,21,20),1.5f,1.5f,stroke);line(canvas,5,9,7,4);line(canvas,7,4,17,4);line(canvas,17,4,19,9);line(canvas,3,14,21,14);break;
-                case "markets": canvas.drawRoundRect(new RectF(3,5,21,21),1.5f,1.5f,stroke);line(canvas,3,10,21,10);line(canvas,8,2,8,7);line(canvas,16,2,16,7);line(canvas,8,14,9,14);line(canvas,13,14,14,14);line(canvas,8,18,9,18);break;
+                case "shelves": case "store":
+                    line(canvas,4,11,4,21);line(canvas,4,21,20,21);line(canvas,20,21,20,11);
+                    line(canvas,5,4,19,4);line(canvas,5,4,2,10);line(canvas,19,4,22,10);
+                    for(int i=0;i<3;i++)canvas.drawArc(2+i*6.66f,7,8.66f+i*6.66f,13,0,180,false,stroke);
+                    canvas.drawRect(10,15,14,21,stroke);break;
+                case "markets":
+                    line(canvas,2,11,12,3);line(canvas,12,3,22,11);line(canvas,2,11,22,11);
+                    line(canvas,5,11,5,21);line(canvas,19,11,19,21);line(canvas,3,21,21,21);
+                    line(canvas,12,4,9,11);line(canvas,12,4,15,11);break;
+                case "more":
+                    for (int i=0;i<3;i++)canvas.drawCircle(5+i*7,12,1,stroke);
+                    break;
+                case "plus": line(canvas,5,12,19,12);line(canvas,12,5,12,19);break;
+                case "right":line(canvas,9,5,16,12);line(canvas,16,12,9,19);break;
+                case "back":line(canvas,15,5,8,12);line(canvas,8,12,15,19);break;
+                case "edit":
+                    line(canvas,4,16,17,3);line(canvas,17,3,21,7);line(canvas,21,7,8,20);
+                    line(canvas,8,20,3,21);line(canvas,3,21,4,16);line(canvas,14,6,18,10);break;
+                case "pay":
+                    canvas.drawRoundRect(2,5,22,19,3,3,stroke);
+                    line(canvas,2,10,22,10);line(canvas,6,15,11,15);break;
+                case "history":
+                    canvas.drawArc(3,3,21,21,190,325,false,stroke);line(canvas,2,5,3,11);
+                    line(canvas,3,11,8,10);line(canvas,12,7,12,12);line(canvas,12,12,16,14);break;
+                case "calendar":
+                    canvas.drawRoundRect(3,5,21,21,2,2,stroke);line(canvas,3,10,21,10);
+                    line(canvas,8,2,8,7);line(canvas,16,2,16,7);line(canvas,8,15,13,15);break;
+                case "box":
+                    line(canvas,3,7,12,2);line(canvas,12,2,21,7);line(canvas,21,7,12,12);
+                    line(canvas,12,12,3,7);line(canvas,3,7,3,17);line(canvas,21,7,21,17);
+                    line(canvas,3,17,12,22);line(canvas,21,17,12,22);line(canvas,12,12,12,22);
+                    line(canvas,7.5f,4.5f,16.5f,9.5f);break;
                 case "updates":
                     canvas.drawArc(3,3,21,21, -36, 302, false, stroke);
                     line(canvas,19.5f,1,19.5f,7);
@@ -139,11 +176,11 @@ public class MainActivity extends Activity {
         if(filename==null||!filename.matches("[a-zA-Z0-9_-]+\\.png"))return null;
         return new File(new File(getFilesDir(),"product-photos"),filename);
     }
-    private Bitmap loadPhoto(String filename, int target){
+    Bitmap loadPhoto(String filename, int target){
         File f=productPhotoFile(filename);if(f==null||!f.isFile())return null;
         BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
         BitmapFactory.decodeFile(f.getAbsolutePath(),options);if(options.outWidth<=0||options.outHeight<=0)return null;
-        int sample=1;while(options.outWidth/(sample*2)>=target && options.outHeight/(sample*2)>=target)sample*=2;
+        int sample=1;while(Math.max(options.outWidth,options.outHeight)/(sample*2)>=target)sample*=2;
         options.inJustDecodeBounds=false;options.inSampleSize=sample;
         return BitmapFactory.decodeFile(f.getAbsolutePath(),options);
     }
@@ -168,33 +205,38 @@ public class MainActivity extends Activity {
             bitmap.recycle();return name;
         }catch(Exception e){Toast.makeText(this,"Не удалось открыть фотографию",Toast.LENGTH_LONG).show();return null;}
     }
-    View photoView(String filename, int size){
-        Bitmap b=loadPhoto(filename,dp(size));
-        if(b!=null){ImageView image=new ImageView(this);image.setImageBitmap(b);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setBackground(shape(0xffece9d9,0,14));image.setClipToOutline(true);image.setContentDescription("Фото товара");return image;}
-        LinearLayout placeholder=column();placeholder.setGravity(Gravity.CENTER);placeholder.setBackground(shape(0xffece9d9,0,14));
-        placeholder.addView(new AppIcon("products",GREEN),new LinearLayout.LayoutParams(dp(Math.min(28,size/2)),dp(Math.min(28,size/2))));
-        placeholder.setContentDescription("Фото не добавлено");return placeholder;
+    View photoView(String filename, int size) { return photos.view(filename, size); }
+    View photo(JSONObject item, int size) { return photoView(item.optString("photoFile", ""), size); }
+    @Override protected void onDestroy() {
+        photos.close();
+        super.onDestroy();
     }
-    private TextView text(String value,int sp,int color,boolean bold){TextView v=new TextView(this);v.setText(value);v.setTextSize(sp);v.setTextColor(color);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
-    private GradientDrawable shape(int color,int border,int radius){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(radius));if(border!=0)b.setStroke(dp(1),border);return b;}
-    private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
-    private LinearLayout card(){LinearLayout l=column();l.setBackground(shape(CARD,LINE,18));l.setPadding(dp(16),dp(15),dp(16),dp(15));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(10),0,0);l.setLayoutParams(lp);return l;}
-    private Button btn(String label, boolean primary){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(14);b.setTextColor(primary?Color.WHITE:INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setBackground(shape(primary?GREEN:CARD,primary?0:LINE,13));b.setStateListAnimator(null);b.setElevation(0);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(14),dp(6),dp(14),dp(6));return b;}
+    TextView text(String value,int sp,int color,boolean bold){TextView v=new TextView(this);v.setText(value);v.setTextSize(sp);v.setTextColor(color);v.setIncludeFontPadding(false);
+        if (bold) {
+            v.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            v.setLetterSpacing(sp >= 20 ? -.03f : -.012f);
+        }
+        return v;}
+    GradientDrawable shape(int color,int border,int radius){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(radius));if(border!=0)b.setStroke(dp(1),border);return b;}
+    LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    Button btn(String label, boolean primary){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(14);b.setTextColor(primary?Color.WHITE:INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setBackground(shape(primary?BLUE:CARD,primary?0:LINE,16));b.setStateListAnimator(null);b.setElevation(0);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(14),dp(6),dp(14),dp(6));return b;}
     private void space(LinearLayout l,int h){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(h)));}
     private String s(JSONObject o,String k){return o.optString(k,"");}
-    private String money(double value){java.text.NumberFormat f=java.text.NumberFormat.getNumberInstance(new Locale("ru","RU"));f.setMinimumFractionDigits(0);f.setMaximumFractionDigits(2);return f.format(value)+" ₽";}
+    String money(double value){java.text.NumberFormat f=java.text.NumberFormat.getNumberInstance(new Locale("ru","RU"));f.setMinimumFractionDigits(0);f.setMaximumFractionDigits(2);return f.format(value)+" ₽";}
     private String id(){return UUID.randomUUID().toString();}
-    private String dateAfter(int days){Calendar c=Calendar.getInstance();c.add(Calendar.DAY_OF_YEAR,days);return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(c.getTime());}
-    private String day(String iso){try{return new SimpleDateFormat("d MMM yyyy",new Locale("ru")).format(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(iso));}catch(Exception e){return iso==null||iso.isEmpty()?"не указана":iso;}}
+    String dateAfter(int days){Calendar c=Calendar.getInstance();c.add(Calendar.DAY_OF_YEAR,days);return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(c.getTime());}
+    String day(String iso){try{return new SimpleDateFormat("d MMM yyyy",new Locale("ru")).format(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(iso));}catch(Exception e){return iso==null||iso.isEmpty()?"не указана":iso;}}
     private JSONObject obj(Object... values){JSONObject o=new JSONObject();try{for(int i=0;i<values.length;i+=2)o.put((String)values[i],values[i+1]);}catch(JSONException ignored){}return o;}
     private JSONArray arr(Object... values){JSONArray a=new JSONArray();for(Object o:values)a.put(o);return a;}
     private JSONObject demo(){
         JSONObject d=obj();
         try {
             d.put("products",arr(
-                obj("id","p1","name","Стикер «Котик в листьях»","shelfName","Стикер «Котик»","cost",45,"price",99,"stock",24,"status","В наличии","producer","Самостоятельно"),
-                obj("id","p2","name","Значок «Веточка»","shelfName","Значок «Веточка»","cost",120,"price",299,"stock",5,"status","В наличии","producer","Типография"),
-                obj("id","p3","name","Открытка «Лес»","shelfName","Открытка «Лес»","cost",35,"price",150,"stock",12,"status","В наличии","producer","Коллект")));
+                obj("id","p1","name","Кот в листьях","shelfName","Стикер «Кот в листьях»","cost",45,"price",99,"stock",24,"status","В наличии","producer","Самостоятельно","photoFile","demo:0"),
+                obj("id","p2","name","Веточка","shelfName","Значок «Веточка»","cost",120,"price",299,"stock",2,"status","В наличии","producer","Типография","photoFile","demo:1"),
+                obj("id","p3","name","Закат","shelfName","Открытка «Закат»","cost",35,"price",150,"stock",12,"status","В наличии","producer","Коллект","photoFile","demo:4"),
+                obj("id","p4","name","Лес","shelfName","Кружка «Лес»","cost",350,"price",799,"stock",3,"status","В наличии","producer","Типография","photoFile","demo:2"),
+                obj("id","p5","name","Ветви","shelfName","Шопер «Ветви»","cost",340,"price",1190,"stock",4,"status","В наличии","producer","Самостоятельно","photoFile","demo:3")));
             d.put("shelves",arr(obj("id","s1","name","Кофе и мерч","city","Москва","contact","","commission",15,"columns","Название,Количество,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p1","p2"),"payments",arr()),obj("id","s2","name","Арт-лавка","city","Санкт-Петербург","contact","","commission",20,"columns","Товар,Штук,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p3"),"payments",arr())));
             d.put("markets",arr(obj("id","m1","name","Городской маркет","city","Москва","date",dateAfter(25),"deadline",dateAfter(14),"reminder",7,"submitted",false,"accepted",false,"paid",false,"revenue",0,"salesDone",false)));
             d.put("suppliers",arr(obj("id","t1","name","ПринтЛес","what","Открытки, стикеры","contact","","vk","")));
@@ -203,7 +245,31 @@ public class MainActivity extends Activity {
         }catch(JSONException ignored){}return d;
     }
     public JSONArray items(String key){JSONArray a=data.optJSONArray(key);if(a==null){a=new JSONArray();try{data.put(key,a);}catch(JSONException ignored){}}return a;}
+    private boolean writable() {
+        if (dataReadable) return true;
+        Toast.makeText(this,"Сохранение отключено из-за ошибки чтения данных",Toast.LENGTH_LONG).show();
+        return false;
+    }
+    void refreshCart() { catalog.refreshCart(); }
+    boolean checkout(String receiptId,String marketId,JSONArray cart) {
+        if (!writable()) return false;
+        try {
+            JSONObject next = SaleBook.record(data,receiptId,dateAfter(0),System.currentTimeMillis(),marketId,cart);
+            if (!getSharedPreferences(STORE,MODE_PRIVATE).edit().putString("data",next.toString()).commit()) {
+                ui.toast("Не удалось сохранить чек");
+                return false;
+            }
+            data = next;
+            return true;
+        } catch (IllegalArgumentException ex) {
+            ui.toast(ex.getMessage());
+        } catch (ArithmeticException | JSONException ex) {
+            ui.toast("Проверьте цену и количество");
+        }
+        return false;
+    }
     public void persist() {
+        if (!writable()) return;
         try {
             tags.store(data);
             if (getSharedPreferences(STORE, MODE_PRIVATE).edit().putString("data", data.toString()).commit()) return;
@@ -212,57 +278,84 @@ public class MainActivity extends Activity {
         }
         Toast.makeText(this, "Не удалось сохранить данные", Toast.LENGTH_LONG).show();
     }
-    public void showPage(String key){
-        current=key;body.removeAllViews();navigation.removeAllViews();
+    ProductTags tags() { return tags; }
+    SaleScreen sales() { return sale; }
+    String shopName() { return getSharedPreferences(STORE, MODE_PRIVATE).getString("shop", "Мерч-хаб"); }
+    void nameShop(String name) { getSharedPreferences(STORE, MODE_PRIVATE).edit().putString("shop", name).apply(); }
+    void checkUpdates() { updates.check(true); }
+    boolean low(JSONObject p) {
+        return !"Снято".equals(p.optString("status")) && p.optInt("stock") <= data.optInt("lowThreshold",5);
+    }
+    void lowStock() {
+        catalog.showLow();
+        showPage("products");
+    }
+    void product(JSONObject item) {
+        detailOrigin = current;
+        detailId = item.optString("id");
+        returnPosition = catalog.position();
+        showPage("product");
+    }
+    void shelf(JSONObject item) {
+        selectedShelf = item.optString("id");
+        showPage("shelf");
+    }
+    void returnFromProduct() {
+        showPage(detailOrigin);
+        if ("products".equals(current)) catalog.restorePosition(returnPosition);
+    }
+    void selectTab(String tab) {
+        if ("products".equals(tab)) catalog.reset();
+        if ("markets".equals(tab)) MarketsScreen.select(null);
+        showPage(tab);
+    }
+    void openMarket(JSONObject m) {
+        MarketsScreen.select(m);
+        showPage("markets");
+    }
+    public void showPage(String key) {
+        current = key;
+        body.removeAllViews();
+        navigation.removeAllViews();
         View page;
-        switch(key){case "products":page=catalog();break;case "shelves":page=ShelvesScreen.create(this);break;case "markets":page=MarketsScreen.create(this);break;case "production":page=ProductionScreen.create(this);break;default:current="home";page=home();}
+        switch(key) {
+            case "products": page = catalog.create(); break;
+            case "product": page = catalog.detail(detailId); break;
+            case "shelves": page = ShelvesScreen.create(this); break;
+            case "shelf": page = ShelvesScreen.detail(this,selectedShelf); break;
+            case "markets": page = MarketsScreen.create(this); break;
+            case "more": page = new TodayScreen(this).more(); break;
+            case "production": page = ProductionScreen.create(this); break;
+            default: current="home"; page = new TodayScreen(this).home();
+        }
         body.addView(page,new LinearLayout.LayoutParams(-1,-1));
-        String[] keys={"home","products","shelves","markets","production"}, labels={"Главная","Каталог","Полки","Маркеты","Производство"};
-        for(int i=0;i<keys.length;i++){
-            final String dest=keys[i];boolean selected=current.equals(dest);int color=selected?ACCENT:INK;
-            LinearLayout n=column();n.setGravity(Gravity.CENTER);n.setPadding(dp(1),dp(4),dp(1),dp(4));
-            if(selected)n.setBackground(shape(0xfff5dfd1,0,18));
-            n.addView(new AppIcon(dest,color),new LinearLayout.LayoutParams(dp(28),dp(28)));
-            TextView label=text(labels[i],10,color,selected);label.setGravity(Gravity.CENTER);label.setSingleLine(true);label.setIncludeFontPadding(false);
-            LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(-1,-2);labelParams.topMargin=dp(4);n.addView(label,labelParams);
-            n.setContentDescription(labels[i]);n.setOnClickListener(v->showPage(dest));navigation.addView(n,new LinearLayout.LayoutParams(0,dp(64),1));
+        boolean detail = current.equals("product") || current.equals("shelf");
+        navigation.setVisibility(detail ? View.GONE : View.VISIBLE);
+        if (detail) return;
+        String[] keys = {"home","products","shelves","markets","more"};
+        String[] labels = {"Главная","Каталог","Полки","Маркеты","Ещё"};
+        for (int i=0; i<keys.length; i++) {
+            String dest = keys[i];
+            boolean selected = current.equals(dest) || (current.equals("production") && dest.equals("more"));
+            int color = selected ? BLUE : 0xff404550;
+            LinearLayout n = column();
+            n.setGravity(Gravity.CENTER);
+            n.setMinimumHeight(dp(56));
+            ui.pad(n,0,5);
+            if (selected) n.setBackground(shape(TINT,0,28));
+            n.addView(new AppIcon(dest,color),ui.size(24,24));
+            TextView label = text(labels[i],11,color,selected);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0,dp(3),0,0);
+            n.addView(label,ui.size(-1,-2));
+            n.setSelected(selected);
+            n.setContentDescription(labels[i]);
+            ui.tap(n, () -> selectTab(dest));
+            navigation.addView(n,ui.weight());
         }
     }
-    private ScrollView scroll(LinearLayout c){ScrollView s=new ScrollView(this);s.setFillViewport(false);s.addView(c);return s;}
-    private LinearLayout page(){LinearLayout c=column();c.setPadding(dp(18),dp(12),dp(18),dp(28));return c;}
-    private void heading(LinearLayout c,String title,String desc){c.addView(text(title,27,INK,true));if(desc!=null){TextView sub=text(desc,14,MUTED,false);sub.setPadding(0,dp(4),0,dp(4));c.addView(sub);}}
-    private void simpleCard(LinearLayout page,String title,String content,String button,String dest){
-        LinearLayout c=card();if("Заканчивается".equals(title))c.setBackground(shape(0xfff8e7dc,0,18));
-        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);
-        AppIcon icon=new AppIcon(dest,"Заканчивается".equals(title)?ACCENT:GREEN);head.addView(icon,new LinearLayout.LayoutParams(dp(26),dp(26)));
-        TextView t=text(title,18,INK,true);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.leftMargin=dp(12);head.addView(t,tp);
-        TextView arrow=text("›",28,INK,false);head.addView(arrow);c.addView(head);space(c,10);
-        TextView details=text(content,14,MUTED,false);details.setLineSpacing(dp(3),1f);c.addView(details);
-        c.setContentDescription(title+". "+content+". "+button);c.setOnClickListener(v->showPage(dest));page.addView(c);
-    }
-    private View home(){
-        LinearLayout p=page();
-        LinearLayout todayHead=new LinearLayout(this);todayHead.setGravity(Gravity.CENTER_VERTICAL);TextView title=text("На сегодня",27,INK,true);todayHead.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        TextView nowLabel=text(new SimpleDateFormat("d MMM",new Locale("ru")).format(new Date()),13,MUTED,false);todayHead.addView(nowLabel);p.addView(todayHead);
-        JSONArray products=items("products"),markets=items("markets"),shelves=items("shelves"),orders=items("orders");
-        LinearLayout tasks=card();TextView taskHeader=text("Задачи по маркетам",16,INK,true);tasks.addView(taskHeader);int taskCount=0;
-        for(int i=0;i<markets.length()&&taskCount<3;i++){JSONObject m=markets.optJSONObject(i);JSONArray notes=m==null?null:m.optJSONArray("notes");if(notes==null)continue;for(int j=0;j<notes.length()&&taskCount<3;j++){JSONObject note=notes.optJSONObject(j);if(note==null||note.optBoolean("done"))continue;CheckBox check=new CheckBox(this);check.setText(note.optString("text")+" · "+m.optString("name"));check.setTextColor(INK);check.setTextSize(14);check.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));check.setMinHeight(dp(44));check.setOnCheckedChangeListener((button,checked)->{try{note.put("done",checked);persist();}catch(JSONException ignored){}});tasks.addView(check);taskCount++;}}
-        if(taskCount==0){TextView empty=text("Нет незавершённых пометок. Добавить их можно в карточке маркета.",13,MUTED,false);empty.setPadding(0,dp(8),0,0);tasks.addView(empty);}p.addView(tasks);
-        LinearLayout low=card();low.setBackground(shape(0xfff8e7dc,0,18));LinearLayout lowHead=new LinearLayout(this);lowHead.setGravity(Gravity.CENTER_VERTICAL);lowHead.addView(new AppIcon("products",ACCENT),new LinearLayout.LayoutParams(dp(26),dp(26)));LinearLayout lowTitles=column();LinearLayout.LayoutParams lowTitleParams=new LinearLayout.LayoutParams(0,-2,1);lowTitleParams.leftMargin=dp(12);lowHead.addView(lowTitles,lowTitleParams);lowTitles.addView(text("Низкий остаток товаров",18,INK,true));int lowCount=0;for(int i=0;i<products.length();i++){JSONObject x=products.optJSONObject(i);if(x!=null&&x.optInt("stock")<=5&&!"Снято".equals(s(x,"status")))lowCount++;}lowTitles.addView(text(lowCount==0?"Всё в наличии":lowCount+" позиций — пора пополнить",13,MUTED,false));lowHead.addView(text("›",28,INK,false));low.addView(lowHead);
-        if(lowCount>0){HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);LinearLayout tiles=new LinearLayout(this);tiles.setPadding(0,dp(10),0,0);int added=0;for(int i=0;i<products.length()&&added<6;i++){JSONObject x=products.optJSONObject(i);if(x==null||x.optInt("stock")>5||"Снято".equals(s(x,"status")))continue;LinearLayout tile=column();tile.setPadding(dp(7),dp(7),dp(7),dp(7));tile.setBackground(shape(CARD,LINE,12));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(116),-2);if(added>0)tp.leftMargin=dp(7);tile.addView(photoView(x.optString("photoFile",""),64),new LinearLayout.LayoutParams(-1,dp(64)));TextView nm=text(s(x,"name"),13,INK,true);nm.setMaxLines(2);nm.setEllipsize(android.text.TextUtils.TruncateAt.END);nm.setPadding(0,dp(5),0,0);tile.addView(nm);tile.addView(text("Осталось "+x.optInt("stock")+" шт.",12,ACCENT,true));tiles.addView(tile,tp);added++;}strip.addView(tiles);low.addView(strip);}low.setOnClickListener(v->showPage("products"));low.setContentDescription("Низкий остаток товаров. Открыть каталог");p.addView(low);
-        LinearLayout upcoming=card();LinearLayout upcomingHead=new LinearLayout(this);upcomingHead.setGravity(Gravity.CENTER_VERTICAL);upcomingHead.addView(new AppIcon("markets",GREEN),new LinearLayout.LayoutParams(dp(24),dp(24)));TextView upTitle=text("Ближайшие маркеты",18,INK,true);LinearLayout.LayoutParams upLp=new LinearLayout.LayoutParams(0,-2,1);upLp.leftMargin=dp(10);upcomingHead.addView(upTitle,upLp);upcomingHead.addView(text("›",28,INK,false));upcoming.addView(upcomingHead);
-        int shown=0;String now=dateAfter(0);java.util.ArrayList<JSONObject> sortedMarkets=new java.util.ArrayList<>();for(int i=0;i<markets.length();i++){JSONObject m=markets.optJSONObject(i);if(m!=null&&!s(m,"date").isEmpty()&&s(m,"date").compareTo(now)>=0)sortedMarkets.add(m);}java.util.Collections.sort(sortedMarkets,(a,b)->s(a,"date").compareTo(s(b,"date")));
-        for(JSONObject m:sortedMarkets){if(shown++==3)break;LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(10),0,0);TextView dateChip=text(day(s(m,"date")),12,GREEN,true);dateChip.setGravity(Gravity.CENTER);dateChip.setPadding(dp(7),dp(8),dp(7),dp(8));dateChip.setBackground(shape(0xffe6eadc,0,10));row.addView(dateChip,new LinearLayout.LayoutParams(dp(80),-2));LinearLayout info=column();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(12);row.addView(info,lp);info.addView(text(s(m,"name"),15,INK,true));info.addView(text(s(m,"city"),13,MUTED,false));upcoming.addView(row);}if(shown==0){TextView empty=text("Нет предстоящих маркетов.",13,MUTED,false);empty.setPadding(0,dp(9),0,0);upcoming.addView(empty);}upcoming.setOnClickListener(v->showPage("markets"));p.addView(upcoming);
-        StringBuilder due=new StringBuilder();for(int i=0;i<markets.length();i++){JSONObject m=markets.optJSONObject(i);if(m==null)continue;String deadline=s(m,"deadline");if(!m.optBoolean("submitted")&&!deadline.isEmpty()&&deadline.compareTo(now)>=0&&deadline.compareTo(dateAfter(m.optInt("reminder",7)))<=0)due.append(s(m,"name")).append(" · до ").append(day(deadline)).append("\n");}
-        simpleCard(p,"Заявки на маркеты",due.length()>0?due.toString().trim():"Скорых дедлайнов нет. Напоминания видны при открытии приложения.","Открыть маркеты","markets");
-        int unpaid=0;for(int i=0;i<shelves.length();i++){JSONObject sh=shelves.optJSONObject(i);JSONArray payments=sh==null?null:sh.optJSONArray("payments");if(payments!=null)for(int j=0;j<payments.length();j++){JSONObject payment=payments.optJSONObject(j);if(payment!=null&&!payment.optBoolean("paid"))unpaid++;}}
-        simpleCard(p,"Оплаты полок",unpaid==0?"Нет неоплаченных записей.":"Ожидают оплаты: "+unpaid,"Открыть полки","shelves");int active=0;for(int i=0;i<orders.length();i++){JSONObject o=orders.optJSONObject(i);if(o!=null&&!"Завершён".equals(s(o,"status")))active++;}simpleCard(p,"Производство и коллект","Активных коллектов: "+active,"Открыть производство","production");
-        space(p, 14);
-        Button updateButton = btn("Проверить обновления · v" + BuildConfig.VERSION_NAME, false);
-        updateButton.setOnClickListener(v -> updates.check(true));
-        p.addView(updateButton);
-        return scroll(p);
-    }
+    private ScrollView scroll(LinearLayout c){return ui.scroll(c);}
+    LinearLayout page(){LinearLayout c=column();c.setPadding(dp(16),dp(12),dp(16),dp(20));return c;}
     private Button tagButton(String label, boolean selected) {
         Button b = btn(label, selected);
         b.setMinWidth(0);
@@ -314,7 +407,7 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void manageTags(Runnable onChange) {
+    void manageTags(Runnable onChange) {
         LinearLayout body = page();
         Button add = btn("+ Создать тег", true);
         body.addView(add);
@@ -404,30 +497,7 @@ public class MainActivity extends Activity {
         refresh.run();
     }
 
-    private void renderTagFilters(LinearLayout filters, Set<String> selected, Runnable onChange) {
-        filters.removeAllViews();
-        if (tags.ids().isEmpty()) return;
-        Button all = tagButton("Все", selected.isEmpty());
-        all.setOnClickListener(v -> {
-            selected.clear();
-            onChange.run();
-        });
-        filters.addView(all);
-        for (String id : tags.ids()) {
-            boolean checked = selected.contains(id);
-            Button chip = tagButton((checked ? "✓ " : "") + tags.name(id), checked);
-            chip.setMaxWidth(dp(220));
-            chip.setOnClickListener(v -> {
-                if (!selected.add(id)) selected.remove(id);
-                onChange.run();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.leftMargin = dp(6);
-            filters.addView(chip, lp);
-        }
-    }
-
-    private void showProductTags(LinearLayout card, JSONObject product) {
+    void showProductTags(LinearLayout card, JSONObject product) {
         Set<String> assigned = tags.selection(product);
         if (assigned.isEmpty()) return;
         space(card, 10);
@@ -435,92 +505,19 @@ public class MainActivity extends Activity {
         for (String id : assigned) {
             TextView label = text(tags.name(id), 13, GREEN, true);
             label.setPadding(dp(10), dp(5), dp(10), dp(5));
-            label.setBackground(shape(0xffe6eadc, 0, 12));
+            label.setBackground(shape(TINT, 0, 12));
             group.addView(label);
         }
         card.addView(group, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private View catalog(){
-        LinearLayout p=page();heading(p,"Каталог мерча",null);
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("⌕   Поиск по названию или тегу");search.setTextSize(15);search.setTextColor(INK);search.setHintTextColor(MUTED);search.setPadding(dp(15),0,dp(15),0);search.setBackground(shape(CARD,LINE,14));LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,dp(50));searchParams.topMargin=dp(10);p.addView(search,searchParams);
-        Set<String> selected = new LinkedHashSet<>();
-        LinearLayout tools = new LinearLayout(this);
-        tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(0, dp(9), 0, dp(9));
-        Button manage = tagButton("Теги", false);
-        manage.setTextColor(GREEN);
-        tools.addView(manage);
-        HorizontalScrollView scroller = new HorizontalScrollView(this);
-        scroller.setHorizontalScrollBarEnabled(false);
-        LinearLayout filters = new LinearLayout(this);
-        filters.setGravity(Gravity.CENTER_VERTICAL);
-        filters.setPadding(dp(8), 0, 0, 0);
-        scroller.addView(filters);
-        tools.addView(scroller, new LinearLayout.LayoutParams(0, -2, 1));
-        p.addView(tools);
-        TextView filterHint = text("Показаны товары со всеми выбранными тегами.", 13, MUTED, false);
-        filterHint.setPadding(0, 0, 0, dp(8));
-        p.addView(filterHint);
-        LinearLayout lowRow=new LinearLayout(this);lowRow.setGravity(Gravity.CENTER_VERTICAL);lowRow.setPadding(dp(12),0,dp(10),0);lowRow.setBackground(shape(0xfff8eadf,LINE,13));lowRow.addView(new AppIcon("products",ACCENT),new LinearLayout.LayoutParams(dp(25),dp(25)));TextView lowText=text("Заканчивается",15,INK,true);LinearLayout.LayoutParams lowLp=new LinearLayout.LayoutParams(0,-2,1);lowLp.leftMargin=dp(10);lowRow.addView(lowText,lowLp);Switch low=new Switch(this);low.setContentDescription("Показать только заканчивающиеся товары");lowRow.addView(low);p.addView(lowRow,new LinearLayout.LayoutParams(-1,dp(52)));
-        space(p,10);
-        Button add = btn("+  Добавить товар", true);
-        p.addView(add, new LinearLayout.LayoutParams(-1, dp(48)));
-        LinearLayout list = column();
-        p.addView(list);
-        Runnable update = new Runnable() {
-            @Override public void run() {
-                selected.retainAll(tags.ids());
-                manage.setText(tags.ids().isEmpty() ? "+ Создать тег" : "Теги");
-                renderTagFilters(filters, selected, this);
-                filterHint.setVisibility(selected.size() > 1 ? View.VISIBLE : View.GONE);
-                renderProducts(list, search.getText().toString(), selected, low.isChecked(), this);
-            }
-        };
-        manage.setOnClickListener(v -> {
-            if (tags.ids().isEmpty()) {
-                tagNameDialog(tags, null, id -> {
-                    persist();
-                    update.run();
-                });
-            } else manageTags(update);
-        });
-        add.setOnClickListener(v -> productDialog(null, update));
-        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){update.run();}public void afterTextChanged(Editable e){}});low.setOnCheckedChangeListener((button,checked)->update.run());update.run();return scroll(p);
-    }
-    private void renderProducts(LinearLayout list, String query, Set<String> selected,
-                                boolean onlyLow, Runnable refresh) {
-        list.removeAllViews();
-        JSONArray a = items("products");
-        int count = 0;
-        for (int i = 0; i < a.length(); i++) {
-            JSONObject x = a.optJSONObject(i);
-            if (x == null || (onlyLow && x.optInt("stock") > 5) || !tags.matches(x, query, selected)) continue;
-            String name = s(x, "name");
-            count++;
-        LinearLayout c=card();LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(photoView(x.optString("photoFile", ""),64),new LinearLayout.LayoutParams(dp(64),dp(64)));
-        LinearLayout info=column();LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.leftMargin=dp(12);row.addView(info,ip);
-        info.addView(text(name,16,INK,true));space(info,4);info.addView(text(money(x.optDouble("price",0)),14,MUTED,false));space(info,4);TextView stockStatus=text("",13,GREEN,true);info.addView(stockStatus);c.addView(row);
-        showProductTags(c, x);
-        space(c,12);
-        LinearLayout stockRow=new LinearLayout(this);stockRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView stockLabel=text("Остаток",14,INK,true);stockRow.addView(stockLabel,new LinearLayout.LayoutParams(0,-2,1));
-        Button minus=btn("−",false);minus.setPadding(0,0,0,0);minus.setMinWidth(0);minus.setMinimumWidth(0);minus.setTextSize(23);minus.setContentDescription("Уменьшить остаток: "+name);stockRow.addView(minus,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        TextView quantity=text("",16,INK,true);quantity.setGravity(Gravity.CENTER);stockRow.addView(quantity,new LinearLayout.LayoutParams(dp(72),dp(48)));
-        Button plus=btn("+",false);plus.setPadding(0,0,0,0);plus.setMinWidth(0);plus.setMinimumWidth(0);plus.setTextSize(23);plus.setContentDescription("Увеличить остаток: "+name);stockRow.addView(plus,new LinearLayout.LayoutParams(dp(48),dp(48)));c.addView(stockRow);
-        Runnable refreshStock=()->{int value=x.optInt("stock",0);quantity.setText(value+" шт.");quantity.setContentDescription("Остаток: "+value+" штук");stockStatus.setText(value<=5?"Заканчивается · "+s(x,"status"):s(x,"status"));stockStatus.setTextColor(value<=5?ACCENT:GREEN);minus.setEnabled(value>0);minus.setAlpha(value>0?1f:0.4f);plus.setEnabled(value<Integer.MAX_VALUE);plus.setAlpha(value<Integer.MAX_VALUE?1f:0.4f);};
-        minus.setOnClickListener(v->{if(changeStock(x,-1)){refreshStock.run();}});
-        plus.setOnClickListener(v->{if(changeStock(x,1)){if(onlyLow&&x.optInt("stock")>5)refresh.run();else refreshStock.run();}});refreshStock.run();
-        space(c,10);Button edit=btn("Изменить",false);edit.setOnClickListener(v->productDialog(x, refresh));c.addView(edit);list.addView(c);}
-        if(count==0){TextView empty=text("Товаров не найдено. Добавьте позицию или измените фильтр.",14,MUTED,false);empty.setPadding(0,dp(20),0,0);list.addView(empty);}}
-    private boolean changeStock(JSONObject product,int delta){int value=product.optInt("stock",0);if((delta<0&&value<=0)||(delta>0&&value==Integer.MAX_VALUE))return false;try{product.put("stock",value+delta);persist();return true;}catch(JSONException e){Toast.makeText(this,"Не удалось изменить остаток",Toast.LENGTH_LONG).show();return false;}}
+    boolean changeStock(JSONObject product,int delta){int value=product.optInt("stock",0);if((delta<0&&value<=0)||(delta>0&&value==Integer.MAX_VALUE))return false;try{SaleBook.stock(product,value+delta);persist();return true;}catch(JSONException e){Toast.makeText(this,"Не удалось изменить остаток",Toast.LENGTH_LONG).show();return false;}}
     private EditText input(LinearLayout form,String label,String value,boolean numeric,boolean integer){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);e.setTextColor(INK);e.setTextSize(16);if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(integer?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL));form.addView(e);return e;}
     private Spinner pick(LinearLayout form,String label,String[] options,String value){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);Spinner e=new Spinner(this);e.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));for(int i=0;i<options.length;i++)if(options[i].equals(value))e.setSelection(i);form.addView(e);return e;}
-    private void productDialog(JSONObject existing, Runnable onSave){
+    void productDialog(JSONObject existing, Runnable onSave){
         JSONObject x=existing==null?obj("id",id(),"status","В наличии","producer","Самостоятельно","cost",0,"price",0,"stock",0):existing;
         LinearLayout form=page(); final String initialPhoto=x.optString("photoFile","");final String[] chosenPhoto={initialPhoto};final boolean[] saved={false};
-        LinearLayout photoArea=column();photoArea.setGravity(Gravity.CENTER);photoArea.setBackground(shape(0xffefe7da,0,16));photoArea.setPadding(dp(10),dp(10),dp(10),dp(10));form.addView(photoArea);
+        LinearLayout photoArea=column();photoArea.setGravity(Gravity.CENTER);photoArea.setBackground(shape(TINT,0,16));photoArea.setPadding(dp(10),dp(10),dp(10),dp(10));form.addView(photoArea);
         Runnable refreshPhoto=()->{photoArea.removeAllViews();photoArea.addView(photoView(chosenPhoto[0],140),new LinearLayout.LayoutParams(dp(140),dp(140)));};refreshPhoto.run();
         LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER);Button choose=btn("Выбрать фото",false),remove=btn("Убрать",false);
         actions.addView(choose,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(48),1);rp.leftMargin=dp(8);actions.addView(remove,rp);space(form,8);form.addView(actions);
@@ -545,7 +542,24 @@ public class MainActivity extends Activity {
         }catch(Exception err){Toast.makeText(this,"Проверьте цену, себестоимость и остаток",Toast.LENGTH_LONG).show();}}));dlg.show();
     }
     public void exportCsv(String filename,String csv){pendingExport=csv;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,filename);try{startActivityForResult(intent,EXPORT_REQUEST);}catch(Exception e){pendingExport=null;Toast.makeText(this,"Не удалось открыть сохранение файла",Toast.LENGTH_LONG).show();}}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("current",current);out.putString("pendingExport",pendingExport);}
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("current",current);
+        out.putString("pendingExport",pendingExport);
+        out.putString("detailId",detailId);
+        out.putString("detailOrigin",detailOrigin);
+        out.putString("selectedShelf",selectedShelf);
+        out.putInt("returnPosition",returnPosition);
+        catalog.save(out);
+        sale.save(out);
+    }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){super.onActivityResult(requestCode,resultCode,data);if(requestCode==PHOTO_REQUEST){java.util.function.Consumer<String> callback=photoResult;photoResult=null;if(callback!=null&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){String filename=saveProductPhoto(data.getData());if(filename!=null)callback.accept(filename);}return;}if(requestCode!=EXPORT_REQUEST)return;String csv=pendingExport;pendingExport=null;if(resultCode!=RESULT_OK||data==null||data.getData()==null||csv==null)return;try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new Exception();out.write(csv.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Файл сохранён",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Не удалось сохранить файл",Toast.LENGTH_LONG).show();}}
-    @Override public void onBackPressed(){if("markets".equals(current)&&MarketsScreen.goBack(this))return;if(!"home".equals(current))showPage("home");else super.onBackPressed();}
+    @Override public void onBackPressed() {
+        if ("markets".equals(current) && MarketsScreen.goBack(this)) return;
+        if ("product".equals(current)) returnFromProduct();
+        else if ("shelf".equals(current)) showPage("shelves");
+        else if ("production".equals(current)) showPage("more");
+        else if (!"home".equals(current)) showPage("home");
+        else super.onBackPressed();
+    }
 }

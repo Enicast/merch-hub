@@ -135,8 +135,13 @@ final class ProductTags {
     }
 
     boolean matches(JSONObject product, String query, Set<String> required) {
+        return matches(product, query, required, true);
+    }
+
+    boolean matches(JSONObject product, String query, Set<String> required, boolean requireAll) {
         Set<String> assigned = selection(product);
-        if (!assigned.containsAll(required)) return false;
+        if (!required.isEmpty() && (requireAll
+                ? !assigned.containsAll(required) : Collections.disjoint(assigned, required))) return false;
         String needle = query.trim().toLowerCase(Locale.ROOT);
         if (needle.isEmpty() || product.optString("name").toLowerCase(Locale.ROOT).contains(needle)
                 || product.optString("shelfName").toLowerCase(Locale.ROOT).contains(needle)) return true;

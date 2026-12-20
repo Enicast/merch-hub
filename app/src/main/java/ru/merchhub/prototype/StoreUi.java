@@ -1,0 +1,225 @@
+package ru.merchhub.prototype;
+
+import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.function.Consumer;
+
+/** Shared, density-independent controls for the native screens. */
+class StoreUi {
+    static final int PAPER = 0xfff4f5f9, CARD = Color.WHITE, INK = 0xff101319;
+    static final int BLUE = 0xff0666ed, TINT = 0xffe4efff, MUTED = 0xff606671;
+    static final int LINE = 0xffe4e6ed, ORANGE = 0xffb74708, OK = 0xff10734d;
+    static final int FULL = -1, FIT = -2;
+    final MainActivity a;
+
+    StoreUi(MainActivity activity) { a = activity; }
+    int dp(int n) { return a.dp(n); }
+    LinearLayout.LayoutParams weight() { return new LinearLayout.LayoutParams(0, FIT, 1); }
+    LinearLayout.LayoutParams size(int w, int h) {
+        return new LinearLayout.LayoutParams(w > 0 ? dp(w) : w, h > 0 ? dp(h) : h);
+    }
+    void pad(View v, int x, int y) { v.setPadding(dp(x), dp(y), dp(x), dp(y)); }
+    void gap(LinearLayout parent, int n) { parent.addView(new View(a), size(n, n)); }
+    void toast(String message) { Toast.makeText(a, message, Toast.LENGTH_SHORT).show(); }
+    LinearLayout column() { return a.column(); }
+    LinearLayout row() {
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
+    }
+    LinearLayout page() { return a.page(); }
+    ScrollView scroll(View child) {
+        ScrollView scroll = new ScrollView(a);
+        scroll.addView(child);
+        scroll.setVerticalScrollBarEnabled(false);
+        return scroll;
+    }
+    TextView text(String value, int sp, int color, boolean bold) { return a.text(value, sp, color, bold); }
+    TextView title(String value) { return text(value, 32, INK, true); }
+    TextView limit(TextView t, int lines) {
+        t.setMaxLines(lines);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+    void section(LinearLayout parent, String label, String action, Runnable callback) {
+        gap(parent, 12);
+        LinearLayout line = row();
+        line.setMinimumHeight(dp(44));
+        line.addView(text(label, 20, INK, true), weight());
+        if (callback != null) line.addView(link(action, callback));
+        parent.addView(line);
+    }
+    LinearLayout group() {
+        LinearLayout g = column();
+        g.setBackground(a.shape(CARD, 0, 20));
+        g.setClipToOutline(true);
+        return g;
+    }
+    void divider(LinearLayout g, int inset) {
+        View line = new View(a);
+        line.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(FULL, Math.max(1, dp(1)/2));
+        lp.leftMargin = dp(inset);
+        g.addView(line, lp);
+    }
+    View glyph(String key, int color) { return a.new AppIcon(key, color); }
+    void tap(View v, Runnable click) {
+        if (click == null) return;
+        v.setFocusable(true);
+        v.setOnClickListener(ignore -> click.run());
+        v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x191758bf), null, a.shape(CARD,0,14)));
+    }
+    LinearLayout circle(String key, String label, boolean primary, Runnable click) {
+        LinearLayout c = column();
+        c.setGravity(Gravity.CENTER);
+        c.setBackground(a.shape(primary ? BLUE : CARD, 0, 24));
+        c.addView(glyph(key, primary ? CARD : BLUE), size(24,24));
+        c.setContentDescription(label);
+        tap(c,click);
+        c.setLayoutParams(size(46,46));
+        return c;
+    }
+    Button button(String label, boolean primary, Runnable click) {
+        Button b = a.btn(label, primary);
+        if (!primary) {
+            b.setBackground(a.shape(TINT, 0, 16));
+            b.setTextColor(BLUE);
+        }
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setTextSize(16);
+        pad(b,10,9);
+        tap(b,click);
+        return b;
+    }
+    Button link(String label, Runnable click) {
+        Button b = button(label, false, click);
+        b.setBackground(null);
+        b.setMinHeight(dp(44));
+        b.setMinimumHeight(dp(44));
+        b.setTextSize(14);
+        pad(b,6,6);
+        return b;
+    }
+    Button chip(String label, boolean selected, Runnable click) {
+        Button b = button(label, selected, click);
+        b.setBackground(a.shape(selected ? BLUE : CARD, 0, 24));
+        b.setTextColor(selected ? CARD : INK);
+        b.setSelected(selected);
+        b.setMinHeight(dp(44));
+        b.setMinimumHeight(dp(44));
+        b.setMaxWidth(dp(220));
+        b.setTextSize(14);
+        limit(b,1);
+        pad(b,13,6);
+        return b;
+    }
+    LinearLayout entry(LinearLayout parent, String icon, int color, String label,
+                       String detail, Runnable click) {
+        if (parent.getChildCount() != 0) divider(parent, 62);
+        LinearLayout line = row();
+        pad(line,14,12);
+        line.setMinimumHeight(dp(62));
+        LinearLayout badge = column();
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(a.shape(color,0,10));
+        badge.addView(glyph(icon,CARD),size(22,22));
+        line.addView(badge,size(36,36));
+        gap(line,12);
+        LinearLayout captions = column();
+        captions.addView(text(label,16,INK,true));
+        if (detail != null && !detail.isEmpty()) {
+            gap(captions,2);
+            captions.addView(text(detail,14,MUTED,false));
+        }
+        line.addView(captions,weight());
+        if (click != null) line.addView(glyph("right",MUTED),size(17,17));
+        tap(line,click);
+        parent.addView(line);
+        return line;
+    }
+    void metric(LinearLayout group, String label, String value, int color) {
+        if (group.getChildCount() > 0) divider(group,15);
+        LinearLayout line = row();
+        pad(line,15,13);
+        line.addView(text(label,15,INK,false),weight());
+        TextView amount = text(value,16,color,true);
+        amount.setMaxWidth(dp(165));
+        line.addView(amount);
+        group.addView(line);
+    }
+    EditText search(LinearLayout parent, String hint, String value, Consumer<String> changed) {
+        LinearLayout r = row();
+        r.setBackground(a.shape(0xffe8eaf0,0,15));
+        pad(r,12,0);
+        r.addView(glyph("search",MUTED),size(21,21));
+        EditText field = new EditText(a);
+        field.setSingleLine(true);
+        field.setHint(hint);
+        field.setText(value);
+        field.setTextSize(16);
+        field.setTextColor(INK);
+        field.setHintTextColor(MUTED);
+        field.setBackground(null);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        pad(field,8,7);
+        field.setMinimumHeight(dp(48));
+        r.addView(field,weight());
+        Button clear = link("×", () -> field.setText(""));
+        clear.setContentDescription("Очистить поиск");
+        clear.setTextSize(22);
+        clear.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+        r.addView(clear,size(44,44));
+        field.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence t,int i,int count,int after) {}
+            public void onTextChanged(CharSequence t,int i,int before,int count) {
+                clear.setVisibility(t.length() == 0 ? View.GONE : View.VISIBLE);
+                changed.accept(t.toString());
+            }
+            public void afterTextChanged(Editable e) {}
+        });
+        parent.addView(r);
+        return field;
+    }
+    LinearLayout heading(String label, Runnable back, View trailing) {
+        LinearLayout bar = row();
+        if (back != null) {
+            bar.addView(circle("back","Назад",false,back));
+            gap(bar,10);
+        }
+        bar.addView(text(label,back != null ? 21 : 32,INK,true),weight());
+        if (trailing != null) bar.addView(trailing);
+        return bar;
+    }
+    Dialog sheet(LinearLayout body) {
+        Dialog d = new Dialog(a);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        GradientDrawable bg = a.shape(PAPER,0,0);
+        float r = dp(26);
+        bg.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
+        Window w = d.getWindow();
+        w.setBackgroundDrawable(bg);
+        w.setGravity(Gravity.BOTTOM);
+        w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        d.setContentView(body);
+        w.setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels, dp(600)), FIT);
+        return d;
+    }
+}

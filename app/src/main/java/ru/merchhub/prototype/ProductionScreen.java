@@ -30,7 +30,8 @@ import java.util.Locale;
 import java.util.UUID;
 
 public final class ProductionScreen {
-    private static final int INK=Color.rgb(59,46,37), GREEN=Color.rgb(47,93,75), PALE=Color.rgb(250,246,239), MUTED=Color.rgb(111,101,90), BORDER=Color.rgb(223,212,198), TERRACOTTA=Color.rgb(185,100,67);
+    private static final int INK=StoreUi.INK, GREEN=StoreUi.BLUE, PALE=StoreUi.CARD,
+            MUTED=StoreUi.MUTED, BORDER=StoreUi.LINE, TERRACOTTA=StoreUi.BLUE;
     private static int dp(MainActivity a,int n){return (int)(n*a.getResources().getDisplayMetrics().density+.5f);}
     private static LinearLayout col(MainActivity a){LinearLayout l=new LinearLayout(a);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private static TextView text(MainActivity a,String s,int size,boolean bold){TextView t=new TextView(a);t.setText(s);t.setTextSize(size);t.setTextColor(INK);t.setLineSpacing(dp(a,2),1f);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
@@ -39,7 +40,7 @@ public final class ProductionScreen {
     private static Button secondary(MainActivity a,String s,View.OnClickListener cb){Button b=button(a,s,cb);b.setBackground(background(a,PALE,BORDER,12));b.setTextColor(INK);return b;}
     private static class TileIcon extends View {
         private final String kind; private final Paint p=new Paint(3);
-        TileIcon(MainActivity a,String kind){super(a);this.kind=kind;setBackground(background(a,"box".equals(kind)?0xfff6e4d7:0xffe6e9dc,0,12));}
+        TileIcon(MainActivity a,String kind){super(a);this.kind=kind;setBackground(background(a,StoreUi.TINT,0,12));}
         protected void onDraw(Canvas c){super.onDraw(c);c.save();c.scale(getWidth()/48f,getHeight()/48f);p.setColor("box".equals(kind)?TERRACOTTA:GREEN);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.2f);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);
             if("box".equals(kind)){android.graphics.Path path=new android.graphics.Path();path.moveTo(11,18);path.lineTo(24,11);path.lineTo(37,18);path.lineTo(37,31);path.lineTo(24,38);path.lineTo(11,31);path.close();c.drawPath(path,p);c.drawLine(11,18,24,25,p);c.drawLine(37,18,24,25,p);c.drawLine(24,25,24,38,p);}
             else {c.drawRoundRect(10,17,38,31,3,3,p);c.drawRect(15,9,33,18,p);c.drawRect(15,26,33,37,p);c.drawLine(30,22,33,22,p);}c.restore();}
@@ -61,7 +62,7 @@ public final class ProductionScreen {
     private static boolean validDate(String s){if(s.isEmpty())return true;try{SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.US);f.setLenient(false);return s.matches("\\d{4}-\\d{2}-\\d{2}")&&f.format(f.parse(s)).equals(s);}catch(Exception e){return false;}}
     private static Spinner spinner(MainActivity a,LinearLayout parent,String label,String[] options,String chosen){TextView caption=text(a,label,14,true);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,dp(a,12),0,dp(a,4));parent.addView(caption,cp);Spinner s=new Spinner(a);ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_spinner_item,options);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(adapter);for(int i=0;i<options.length;i++)if(options[i].equals(chosen))s.setSelection(i);s.setPadding(dp(a,12),0,dp(a,12),0);s.setBackground(background(a,Color.WHITE,BORDER,12));parent.addView(s,new LinearLayout.LayoutParams(-1,dp(a,48)));return s;}
     public static View create(MainActivity a){
-        LinearLayout root=col(a);int p=dp(a,18);root.setPadding(p,p,p,dp(a,24));root.addView(text(a,"Производство",28,true));
+        LinearLayout root=col(a);int p=dp(a,18);root.setPadding(p,p,p,dp(a,24));root.addView(new StoreUi(a).heading("Производство",() -> a.showPage("more"),null));
         heading(a,root,"Типографии и коллект");
         LinearLayout collect=card(a);collect.addView(iconRow(a,"box","+ Коллект","Добавить совместный тираж"));collect.setClickable(true);collect.setContentDescription("Добавить коллект");collect.setOnClickListener(v->order(a,null));root.addView(collect);
         LinearLayout printer=card(a);printer.addView(iconRow(a,"printer","+ Типография","Добавить поставщика"));printer.setClickable(true);printer.setContentDescription("Добавить типографию");printer.setOnClickListener(v->supplier(a,null));root.addView(printer);

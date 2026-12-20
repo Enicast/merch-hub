@@ -1,0 +1,13 @@
+<resources>
+    <style name="MerchTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F5F9</item>
+        <item name="android:colorAccent">#0666ED</item>
+        <item name="android:colorControlActivated">#0666ED</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:alertDialogTheme">@style/MerchDialog</item>
+    </style>
+    <style name="MerchDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#0666ED</item>
+    </style>
+</resources>
