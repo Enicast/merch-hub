@@ -300,7 +300,7 @@ public final class ShelvesScreen {
                 String id = p.optString("id");
                 int qty = quantities.getOrDefault(id,0);
                 if (qty<=0) continue;
-                if (qty>p.optInt("stock")) { toast(a,"Количество превышает остаток");return; }
+                if (qty>a.free(p)) { toast(a,"Количество превышает остаток");return; }
                 lines.add(new Line(p,qty));
                 selected.put(id);
             }

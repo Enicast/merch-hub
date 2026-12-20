@@ -41,6 +41,9 @@ public class StoreTest {
 
     @Test public void actualPriceIsLockedAndCheckoutIsIdempotent() throws Exception {
         JSONObject original = catalog();
+        MarketStock.select(original,"m",Collections.singletonMap("p",2),true);
+        MarketStock.pack(MarketStock.require(original,"m"),"p",true);
+        MarketStock.start(original,"m",1L);
         JSONArray cart = new JSONArray().put(line(1));
         JSONObject next = SaleBook.record(original,"r",DAY,1L,"m",cart);
         assertEquals(2,SaleBook.find(original.getJSONArray("products"),"p").getInt("stock"));

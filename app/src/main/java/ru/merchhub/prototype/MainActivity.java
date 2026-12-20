@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private CatalogScreen catalog;
     private ProductPhotos photos;
     private SaleScreen sale;
+    MarketMode market;
     private String detailId, detailOrigin = "products";
     private int returnPosition;
     private String selectedShelf;
@@ -94,6 +95,8 @@ public class MainActivity extends Activity {
         updates = new UpdateChecker(this);
         catalog = new CatalogScreen(this, bundle);
         sale = new SaleScreen(this, bundle);
+        market = new MarketMode(this,bundle);
+        if ("session".equals(current) && market.current()==null) current="markets";
         if (bundle != null) {
             detailId = bundle.getString("detailId");
             detailOrigin = bundle.getString("detailOrigin", "products");
@@ -144,6 +147,12 @@ public class MainActivity extends Activity {
                 case "edit":
                     line(canvas,4,16,17,3);line(canvas,17,3,21,7);line(canvas,21,7,8,20);
                     line(canvas,8,20,3,21);line(canvas,3,21,4,16);line(canvas,14,6,18,10);break;
+                case "receipt":
+                    line(canvas,5,21,5,3);line(canvas,5,3,19,3);line(canvas,19,3,19,21);
+                    for(int i=0;i<2;i++){
+                        line(canvas,5+7*i,21,8.5f+7*i,18);line(canvas,8.5f+7*i,18,12+7*i,21);
+                    }
+                    line(canvas,8,8,16,8);line(canvas,8,12,14,12);break;
                 case "pay":
                     canvas.drawRoundRect(2,5,22,19,3,3,stroke);
                     line(canvas,2,10,22,10);line(canvas,6,15,11,15);break;
@@ -251,12 +260,34 @@ public class MainActivity extends Activity {
         return false;
     }
     void refreshCart() { catalog.refreshCart(); }
-    boolean checkout(String receiptId,String marketId,JSONArray cart) {
+    int free(JSONObject p) { return MarketStock.free(items("markets"),p,null); }
+
+    interface MarketChange {
+        void apply(JSONObject data, JSONObject m) throws JSONException;
+    }
+
+    boolean editMarket(String id, MarketChange change) {
+        return updateStore(() -> {
+            JSONObject next=new JSONObject(data.toString());
+            change.apply(next,MarketStock.require(next,id));
+            return next;
+        });
+    }
+
+    boolean checkout(String receiptId,String marketId,JSONArray cart,String payment,String seller,boolean replace) {
+        return updateStore(() -> SaleBook.record(data,receiptId,dateAfter(0),System.currentTimeMillis(),
+                marketId,cart,payment,seller,replace));
+    }
+
+    private interface Snapshot { JSONObject create() throws JSONException; }
+
+    private boolean updateStore(Snapshot snapshot) {
         if (!writable()) return false;
         try {
-            JSONObject next = SaleBook.record(data,receiptId,dateAfter(0),System.currentTimeMillis(),marketId,cart);
+            JSONObject next=snapshot.create();
+            tags.store(next);
             if (!getSharedPreferences(STORE,MODE_PRIVATE).edit().putString("data",next.toString()).commit()) {
-                ui.toast("Не удалось сохранить чек");
+                ui.toast("Не удалось сохранить изменения");
                 return false;
             }
             data = next;
@@ -284,7 +315,7 @@ public class MainActivity extends Activity {
     void nameShop(String name) { getSharedPreferences(STORE, MODE_PRIVATE).edit().putString("shop", name).apply(); }
     void checkUpdates() { updates.check(true); }
     boolean low(JSONObject p) {
-        return !"Снято".equals(p.optString("status")) && p.optInt("stock") <= data.optInt("lowThreshold",5);
+        return !"Снято".equals(p.optString("status")) && free(p) <= data.optInt("lowThreshold",5);
     }
     void lowStock() {
         catalog.showLow();
@@ -323,13 +354,14 @@ public class MainActivity extends Activity {
             case "product": page = catalog.detail(detailId); break;
             case "shelves": page = ShelvesScreen.create(this); break;
             case "shelf": page = ShelvesScreen.detail(this,selectedShelf); break;
+            case "session": page = market.create(); break;
             case "markets": page = MarketsScreen.create(this); break;
             case "more": page = new TodayScreen(this).more(); break;
             case "production": page = ProductionScreen.create(this); break;
             default: current="home"; page = new TodayScreen(this).home();
         }
         body.addView(page,new LinearLayout.LayoutParams(-1,-1));
-        boolean detail = current.equals("product") || current.equals("shelf");
+        boolean detail = current.equals("session") || current.equals("product") || current.equals("shelf");
         navigation.setVisibility(detail ? View.GONE : View.VISIBLE);
         if (detail) return;
         String[] keys = {"home","products","shelves","markets","more"};
@@ -511,7 +543,7 @@ public class MainActivity extends Activity {
         card.addView(group, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    boolean changeStock(JSONObject product,int delta){int value=product.optInt("stock",0);if((delta<0&&value<=0)||(delta>0&&value==Integer.MAX_VALUE))return false;try{SaleBook.stock(product,value+delta);persist();return true;}catch(JSONException e){Toast.makeText(this,"Не удалось изменить остаток",Toast.LENGTH_LONG).show();return false;}}
+    boolean changeStock(JSONObject product,int delta){int value=product.optInt("stock",0);if((delta<0&&free(product)<=0)||(delta>0&&value==Integer.MAX_VALUE))return false;try{SaleBook.stock(product,value+delta);persist();return true;}catch(JSONException e){Toast.makeText(this,"Не удалось изменить остаток",Toast.LENGTH_LONG).show();return false;}}
     private EditText input(LinearLayout form,String label,String value,boolean numeric,boolean integer){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);e.setTextColor(INK);e.setTextSize(16);if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(integer?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL));form.addView(e);return e;}
     private Spinner pick(LinearLayout form,String label,String[] options,String value){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);Spinner e=new Spinner(this);e.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));for(int i=0;i<options.length;i++)if(options[i].equals(value))e.setSelection(i);form.addView(e);return e;}
     void productDialog(JSONObject existing, Runnable onSave){
@@ -533,6 +565,11 @@ public class MainActivity extends Activity {
         dlg.setOnDismissListener(d->{photoResult=null;if(!saved[0]&&!chosenPhoto[0].equals(initialPhoto)){File f=productPhotoFile(chosenPhoto[0]);if(f!=null)f.delete();}});
         dlg.setOnShowListener(v->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
             String nm=name.getText().toString().trim();if(nm.isEmpty()){name.setError("Введите название");return;}double c=Double.parseDouble(cost.getText().toString().replace(',','.')), pr=Double.parseDouble(price.getText().toString().replace(',','.'));int st=Integer.parseInt(stock.getText().toString());if(!Double.isFinite(c)||!Double.isFinite(pr)||c<0||pr<0||st<0)throw new NumberFormatException();
+            int held=MarketStock.reserved(items("markets"),x.optString("id"),null);
+            if(st<held || (held>0 && "Снято".equals(status.getSelectedItem()))) {
+                stock.setError("В резерве на маркеты "+held+" шт. Сначала измените список маркета");
+                return;
+            }
             x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.getSelectedItem());x.put("producer",producer.getSelectedItem());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
             tags = draft;
             persist();
@@ -552,9 +589,11 @@ public class MainActivity extends Activity {
         out.putInt("returnPosition",returnPosition);
         catalog.save(out);
         sale.save(out);
+        market.save(out);
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){super.onActivityResult(requestCode,resultCode,data);if(requestCode==PHOTO_REQUEST){java.util.function.Consumer<String> callback=photoResult;photoResult=null;if(callback!=null&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){String filename=saveProductPhoto(data.getData());if(filename!=null)callback.accept(filename);}return;}if(requestCode!=EXPORT_REQUEST)return;String csv=pendingExport;pendingExport=null;if(resultCode!=RESULT_OK||data==null||data.getData()==null||csv==null)return;try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new Exception();out.write(csv.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Файл сохранён",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Не удалось сохранить файл",Toast.LENGTH_LONG).show();}}
     @Override public void onBackPressed() {
+        if ("session".equals(current)) {market.back();return;}
         if ("markets".equals(current) && MarketsScreen.goBack(this)) return;
         if ("product".equals(current)) returnFromProduct();
         else if ("shelf".equals(current)) showPage("shelves");

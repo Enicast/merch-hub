@@ -96,8 +96,21 @@ final class TodayScreen extends StoreUi {
         SaleBook.Summary summary = SaleBook.summary(a.items("receipts"),a.items("markets"),today);
         if (mode()==1 || (mode()==0 && summary.market)) revenue(page,summary);
         gap(page,16);
+        JSONArray sessions=a.items("markets");
+        boolean trading=false;
+        for (int i=0;i<sessions.length();i++) {
+            JSONObject m=sessions.optJSONObject(i);
+            if (!MarketMode.managed(m) || m.optBoolean("salesDone") || !SaleBook.marketDay(m,today)) continue;
+            trading|=MarketStock.live(m);
+            LinearLayout panel=group();
+            pad(panel,14,12);
+            panel.addView(text(m.optString("name"),19,INK,true));
+            a.market.shortcut(panel,m);
+            page.addView(panel);
+            gap(page,12);
+        }
         LinearLayout actions = row();
-        actions.addView(button(a.sales().hasItems() ? "Открыть чек" : "＋ Продажа",true,
+        actions.addView(button(a.sales().hasItems() ? "Открыть чек" : trading ? "Вне маркета" : "＋ Продажа",!trading,
                 () -> a.sales().start(null)),weight());
         gap(actions,10);
         LinearLayout supply = row();
@@ -110,7 +123,7 @@ final class TodayScreen extends StoreUi {
         tap(supply,() -> ShelvesScreen.choose(a));
         actions.addView(supply,weight());
         page.addView(actions);
-        if (summary.openMarket) quickProducts(page);
+
         ArrayList<Task> tasks = tasks(today);
         section(page,"Ближайшие дела",tasks.size()>3 ? "Все · "+tasks.size() : "",
                 tasks.size()>3 ? () -> allTasks(tasks) : null);
@@ -136,40 +149,6 @@ final class TodayScreen extends StoreUi {
         if (upcoming.isEmpty()) entry(events,"markets",BLUE,"Добавить маркет","Список пока пуст",() -> MarketsScreen.add(a));
         page.addView(events);
         return scroll(page);
-    }
-
-    private void quickProducts(LinearLayout page) {
-        JSONArray items = a.items("products");
-        int width = Math.max(108,Math.min(170,(a.getResources().getConfiguration().screenWidthDp-44)/2));
-        int shown = 0;
-        LinearLayout row = null;
-        for (int i=0;i<items.length() && shown<4;i++) {
-            JSONObject item = items.optJSONObject(i);
-            if (!SaleBook.available(item)) continue;
-            if (shown==0) section(page,"Быстрая продажа","Все",() -> a.selectTab("products"));
-            if (shown%2==0) {
-                if (shown>0) gap(page,12);
-                row = row();
-                row.setGravity(Gravity.TOP);
-                page.addView(row);
-            } else gap(row,12);
-            LinearLayout tile = column();
-            tile.addView(a.photo(item,width),size(FULL,width));
-            gap(tile,6);
-            LinearLayout info = row();
-            LinearLayout caption = column();
-            caption.addView(limit(text(item.optString("name"),15,INK,true),2));
-            caption.addView(text(a.money(item.optDouble("price",0)),14,MUTED,false));
-            caption.addView(text(item.optInt("stock")+" шт.",13,a.low(item)?ORANGE:MUTED,false));
-            info.addView(caption,weight());
-            info.addView(circle("plus","Добавить в чек · "+item.optString("name"),true,
-                    () -> a.sales().start(item)),size(44,44));
-            tile.addView(info);
-            tap(tile,() -> a.product(item));
-            row.addView(tile,weight());
-            shown++;
-        }
-        if (shown%2!=0) {gap(row,12);row.addView(new View(a),weight());}
     }
 
     private void revenue(LinearLayout page, SaleBook.Summary summary) {
@@ -200,7 +179,7 @@ final class TodayScreen extends StoreUi {
             JSONObject item = items.optJSONObject(i);
             if (item!=null && a.low(item)) low.add(item);
         }
-        low.sort(Comparator.comparingInt(p -> p.optInt("stock")));
+        low.sort(Comparator.comparingInt(a::free));
         if (low.isEmpty()) {
             if (items.length()==0) {
                 gap(page,16);
@@ -222,7 +201,7 @@ final class TodayScreen extends StoreUi {
             tile.addView(a.photo(item,width),size(width,width));
             gap(tile,5);
             tile.addView(limit(text(item.optString("name"),15,INK,true),1));
-            tile.addView(text(item.optInt("stock")+" шт.",14,ORANGE,true));
+            tile.addView(text(a.free(item)+" свободно",14,ORANGE,true));
             tap(tile,() -> a.product(item));
             tiles.addView(tile,size(width,FIT));
         }
@@ -324,7 +303,7 @@ final class TodayScreen extends StoreUi {
         return scroll(page);
     }
 
-    private static final class RevenueChart extends View {
+    static final class RevenueChart extends View {
         private final SaleBook.Summary summary;
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path line = new Path(), fill = new Path();
@@ -340,8 +319,13 @@ final class TodayScreen extends StoreUi {
             line.reset();
             float y=h-8;
             line.moveTo(6,y);
+            float lastX=6;
             for (int i=1;i<=summary.receipts;i++) {
-                float x=6+(w-14f)*i/summary.receipts;
+                float portion=(float)i/summary.receipts;
+                if (summary.end>summary.start && summary.paidAt.size()==summary.receipts)
+                    portion=(float)(summary.paidAt.get(i-1)-summary.start)/(summary.end-summary.start);
+                float x=Math.max(lastX,6+(w-14f)*Math.min(1,portion));
+                lastX=x;
                 line.lineTo(x,y);
                 y=(float)(h-8-(h-16)*(summary.points.get(i)-summary.points.get(0))/
                         Math.max(.01,summary.revenue-summary.points.get(0)));
@@ -354,6 +338,13 @@ final class TodayScreen extends StoreUi {
             fill.close();
         }
         @Override protected void onDraw(Canvas c) {
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setColor(LINE);
+            stroke.setStrokeWidth(1);
+            for (int i=0;i<=3;i++) {
+                float y=8+(getHeight()-16)*i/3f;
+                c.drawLine(6,y,getWidth()-6,y,stroke);
+            }
             stroke.setStyle(Paint.Style.FILL);
             stroke.setShader(fade);
             c.drawPath(fill,stroke);

@@ -28,8 +28,8 @@ final class SaleBook {
     }
 
     static boolean marketDay(JSONObject market, String day) {
-        return market != null && day.equals(market.optString("date"))
-                && (market.optBoolean("accepted") || market.optBoolean("paid")
+        return MarketStock.live(market) || market != null && day.equals(market.optString("date"))
+                && (MarketStock.held(market) || market.optBoolean("accepted") || market.optBoolean("paid")
                     || market.optBoolean("salesDone") || market.optInt("receiptCount")>0);
     }
 
@@ -55,15 +55,27 @@ final class SaleBook {
     // Work on a snapshot. All quantities, identifiers and prices must validate before publication.
     static JSONObject record(JSONObject source, String receiptId, String day, long timestamp,
                              String marketId, JSONArray cart) throws JSONException {
+        return record(source,receiptId,day,timestamp,marketId,cart,"","",false);
+    }
+
+    static JSONObject record(JSONObject source, String receiptId, String day, long timestamp,
+                             String marketId, JSONArray cart, String payment, String seller,
+                             boolean replace) throws JSONException {
         if (cart.length()==0) throw new IllegalArgumentException("Выберите товары");
         JSONObject next = new JSONObject(source.toString());
         JSONArray receipts = next.optJSONArray("receipts");
         if (receipts == null) next.put("receipts",receipts=new JSONArray());
-        if (receiptId.isEmpty() || find(receipts,receiptId)!=null)
+        JSONObject original=find(receipts,receiptId);
+        if (receiptId.isEmpty() || (!replace && original!=null))
             throw new IllegalArgumentException("Этот чек уже записан");
         JSONObject market = find(next.optJSONArray("markets"),marketId);
-        if (!marketId.isEmpty() && (!marketDay(market,day) || market.optBoolean("salesDone")))
+        if (!marketId.isEmpty() && !MarketStock.live(market))
             throw new IllegalArgumentException("Для этого маркета продажи недоступны");
+        if (replace) {
+            reverse(next,market,original,timestamp);
+            day=original.getString("date");
+            timestamp=original.getLong("time");
+        }
         Set<String> seen = new HashSet<>();
         long total = 0;
         JSONArray lines = new JSONArray();
@@ -73,26 +85,91 @@ final class SaleBook {
             JSONObject p = find(next.getJSONArray("products"),id);
             int n = line.getInt("quantity");
             long price = line.getLong("priceKop");
-            if (!available(p) || n<1 || n>p.optInt("stock") || !seen.add(id))
+            if (p==null || n<1 || n>MarketStock.sellable(next.optJSONArray("markets"),p,marketId) || !seen.add(id))
                 throw new IllegalArgumentException("Проверьте доступные остатки");
             if (price<0) throw new IllegalArgumentException("Проверьте цену");
             total = Math.addExact(total,Math.multiplyExact(price,(long)n));
-            lines.put(new JSONObject().put("productId",id).put("name",p.optString("name"))
-                    .put("quantity",n).put("priceKop",price).put("cost",p.optDouble("cost",0)));
+            JSONObject previous=original==null ? null : lineFor(original,id);
+            JSONObject paid=new JSONObject().put("productId",id).put("name",p.optString("name"))
+                    .put("quantity",n).put("priceKop",price).put("photoFile",p.optString("photoFile"));
+            if (previous==null) {
+                paid.put("costKop",MarketReport.rubles(p.optDouble("cost",0))).put("listPriceKop",unitPrice(p));
+            } else {
+                paid.put("costKop",previous.getLong("costKop"))
+                        .put("listPriceKop",previous.getLong("listPriceKop"))
+                        .put("name",previous.optString("name")).put("photoFile",previous.optString("photoFile"));
+            }
+            lines.put(paid);
+            if (market!=null) {
+                JSONObject item=find(MarketStock.goods(market),id);
+                item.put("sold",Math.addExact(item.optInt("sold"),n));
+            }
             stock(p,p.optInt("stock")-n);
         }
         if (market != null) {
             long revenue = Math.addExact(market.optLong("receiptsKop"),total);
+            if (original==null) {
+                int serial=Math.addExact(market.optInt("lastNumber"),1);
+                market.put("lastNumber",serial);
+            }
             market.put("receiptsKop",revenue).put("revenue",revenue/100.0)
                     .put("receiptCount",market.optInt("receiptCount")+1);
         }
-        receipts.put(new JSONObject().put("id",receiptId).put("date",day).put("time",timestamp)
-                .put("marketId",marketId).put("lines",lines).put("totalKop",total));
+        JSONObject receipt=original==null ? new JSONObject() : original;
+        receipt.put("id",receiptId).put("date",day).put("time",timestamp)
+                .put("payment",payment).put("seller",seller.trim()).put("marketId",marketId)
+                .put("lines",lines).put("totalKop",total);
+        if (market!=null && original==null) receipt.put("number",market.getInt("lastNumber"));
+        if (original==null) receipts.put(receipt);
+        else receipt.remove("void");
+        if (market!=null) {
+            market.put("seller",seller.trim());
+            market.remove("countDraft");
+            // Refuse the sale if the combined cost cannot be represented in the report.
+            MarketReport.read(market,receipts,0,null);
+        }
         return next;
+    }
+
+    static JSONObject lineFor(JSONObject check,String productId) {
+        JSONArray lines=check.optJSONArray("lines");
+        for (int i=0;lines!=null && i<lines.length();i++) {
+            JSONObject line=lines.optJSONObject(i);
+            if (line!=null && productId.equals(line.optString("productId"))) return line;
+        }
+        return null;
+    }
+
+    // Only on a private copy. Corrections reverse and replace the old check in one write.
+    static void reverse(JSONObject data, JSONObject m, JSONObject receipt, long now) throws JSONException {
+        MarketStock.ensure(MarketStock.live(m) && receipt!=null && !receipt.optBoolean("void")
+                && m.getString("id").equals(receipt.getString("marketId")),"Чек уже возвращён или маркет закрыт");
+        JSONArray lines=receipt.getJSONArray("lines");
+        for (int i=0;i<lines.length();i++) {
+            JSONObject line=lines.getJSONObject(i);
+            String key=line.getString("productId");
+            int n=line.getInt("quantity");
+            JSONObject item=find(MarketStock.goods(m),key);
+            JSONObject p=find(data.getJSONArray("products"),key);
+            MarketStock.ensure(n>0 && item!=null && p!=null && item.optInt("sold")>=n,"Нельзя вернуть эту позицию");
+            stock(p,Math.addExact(p.getInt("stock"),n));
+            item.put("sold",item.getInt("sold")-n);
+        }
+        long net=Math.subtractExact(m.getLong("receiptsKop"),receipt.getLong("totalKop"));
+        MarketStock.ensure(net>=0 && m.getInt("receiptCount")>0,"Проверьте чеки маркета");
+        m.put("receiptsKop",net).put("receiptCount",m.getInt("receiptCount")-1).put("revenue",net/100d);
+        m.remove("countDraft");
+        JSONArray versions=receipt.optJSONArray("versions");
+        if (versions==null) receipt.put("versions",versions=new JSONArray());
+        versions.put(new JSONObject().put("at",now).put("lines",lines).put("totalKop",receipt.getLong("totalKop"))
+                .put("payment",receipt.optString("payment")).put("seller",receipt.optString("seller")));
+        receipt.put("void",true);
     }
 
     static final class Summary {
         final ArrayList<Double> points = new ArrayList<>();
+        final ArrayList<Long> paidAt = new ArrayList<>();
+        long start, end;
         double revenue;
         int receipts;
         boolean market, openMarket;
@@ -111,7 +188,7 @@ final class SaleBook {
         result.points.add(result.revenue);
         for (int i=0;i<receipts.length();i++) {
             JSONObject receipt = receipts.optJSONObject(i);
-            if (receipt==null || !day.equals(receipt.optString("date"))) continue;
+            if (receipt==null || receipt.optBoolean("void") || !day.equals(receipt.optString("date"))) continue;
             result.revenue += receipt.optLong("totalKop")/100.0;
             result.receipts++;
             result.points.add(result.revenue);

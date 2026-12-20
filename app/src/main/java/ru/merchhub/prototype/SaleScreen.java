@@ -2,12 +2,9 @@ package ru.merchhub.prototype;
 
 import android.app.Dialog;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -15,7 +12,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
@@ -23,36 +19,82 @@ import java.util.UUID;
 /** A cart lives independently of the catalog query. Only explicit confirmation changes stock. */
 final class SaleScreen extends StoreUi {
     private JSONArray cart = new JSONArray();
-    private String marketId;
+    private final String marketId;
+    private static final String[] PAYMENTS={"Карта","Наличные","СБП"};
+    private String seller;
+    private int paymentIndex;
+    private boolean replacing;
     private String receiptId = UUID.randomUUID().toString();
 
     SaleScreen(MainActivity a, Bundle state) {
+        this(a,state,"");
+    }
+
+    SaleScreen(MainActivity a, Bundle state, String id) {
         super(a);
+        marketId=id;
+        JSONObject market=SaleBook.find(a.items("markets"),id);
+        seller=market==null ? "" : market.optString("seller");
         if (state == null) return;
         try {
             cart = new JSONArray(state.getString("cart","[]"));
             receiptId = state.getString("receiptId",receiptId);
-            marketId = state.getString("saleMarket");
+            replacing=state.getBoolean("replacing");
+            seller=state.getString("seller",seller);
+            paymentIndex=state.getInt("payment");
         } catch (JSONException ignored) { cart = new JSONArray(); }
     }
 
     void save(Bundle state) {
         state.putString("cart",cart.toString());
         state.putString("receiptId",receiptId);
-        state.putString("saleMarket",marketId);
+        state.putBoolean("replacing",replacing);
+        state.putString("seller",seller);
+        state.putInt("payment",paymentIndex);
     }
 
-    boolean hasItems() { return cart.length()!=0; }
+    boolean hasItems() { return cart.length()!=0 || replacing; }
+
+    private void clear() {
+        cart=new JSONArray();
+        replacing=false;
+        receiptId=UUID.randomUUID().toString();
+    }
+
+    int available(JSONObject p) {
+        int n=MarketStock.sellable(a.items("markets"),p,marketId);
+        if (!replacing) return n;
+        JSONObject original=SaleBook.find(a.items("receipts"),receiptId);
+        JSONObject line=original==null ? null : SaleBook.lineFor(original,p.optString("id"));
+        return n+(line==null ? 0 : line.optInt("quantity"));
+    }
+
+    void correct(JSONObject check) {
+        if (hasItems()) {toast("Сначала завершите открытый чек");return;}
+        try {
+            JSONArray lines=check.getJSONArray("lines");
+            for (int i=0;i<lines.length();i++) {
+                JSONObject line=lines.getJSONObject(i);
+                cart.put(new JSONObject().put("id",line.getString("productId"))
+                        .put("quantity",line.getInt("quantity")).put("priceKop",line.getLong("priceKop")));
+            }
+            receiptId=check.getString("id");
+            replacing=true;
+            paymentIndex=Math.max(0,java.util.Arrays.asList(PAYMENTS).indexOf(check.optString("payment")));
+            seller=check.optString("seller");
+            review();
+        } catch (JSONException e) {clear();toast("Не удалось прочитать чек");}
+    }
 
     void start(JSONObject p) {
         if (p!=null) {
-            if (!SaleBook.available(p)) {toast("Товар недоступен для продажи");return;}
+            if (available(p)<=0) {toast("Товар недоступен для продажи");return;}
             try {
                 String id = p.getString("id");
                 JSONObject line = SaleBook.find(cart,id);
                 if (line==null) cart.put(new JSONObject().put("id",id).put("quantity",1)
                         .put("priceKop",SaleBook.unitPrice(p)));
-                else if (line.getInt("quantity")<p.optInt("stock"))
+                else if (line.getInt("quantity")<available(p))
                     line.put("quantity",line.getInt("quantity")+1);
                 else toast("Весь остаток уже в чеке");
             } catch (JSONException | ArithmeticException e) {toast("Проверьте цену товара");return;}
@@ -60,7 +102,7 @@ final class SaleScreen extends StoreUi {
         if (!hasItems()) {
             if (a.items("products").length()==0) toast("Сначала добавьте товары");
             else toast("Нажмите + у товара, чтобы добавить его в чек");
-            a.selectTab("products");
+            if (marketId.isEmpty()) a.selectTab("products");
             return;
         }
         review();
@@ -71,44 +113,63 @@ final class SaleScreen extends StoreUi {
         pad(content,16,14);
         Dialog dialog = sheet(content);
         LinearLayout top = row();
-        top.addView(text("Новая продажа",24,INK,true),weight());
+        boolean event=!marketId.isEmpty();
+        top.addView(text(replacing ? "Исправить чек" : "Новая продажа",22,INK,true),weight());
         top.addView(link("Закрыть",dialog::dismiss));
         content.addView(top);
         gap(content,8);
         LinearLayout list = column();
         content.addView(scroll(list),new LinearLayout.LayoutParams(FULL,FIT,1));
-        ArrayList<String> ids = new ArrayList<>(), labels = new ArrayList<>();
-        JSONArray markets = a.items("markets");
-        ids.add(""); labels.add("Вне маркета");
-        String today = a.dateAfter(0);
-        for (int i=0;i<markets.length();i++) {
-            JSONObject m = markets.optJSONObject(i);
-            if (!SaleBook.marketDay(m,today) || m.optBoolean("salesDone")) continue;
-            ids.add(m.optString("id"));
-            labels.add(m.optString("name"));
-        }
-        Spinner market = new Spinner(a);
-        market.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,labels));
-        int index = marketId==null && ids.size()==2 ? 1 : Math.max(0,ids.indexOf(marketId));
-        market.setSelection(index);
-        if (ids.size()>1) {
-            market.setContentDescription("Где продано");
-            content.addView(market,size(FULL,48));
+        EditText author=new EditText(a);
+        if (event) {
+            LinearLayout payment=group(), methods=row();
+            pad(methods,4,4);
+            for (int i=0;i<PAYMENTS.length;i++) {
+                int chosen=i;
+                boolean on=i==paymentIndex;
+                Button method=on ? button(PAYMENTS[i],false,null) : link(PAYMENTS[i],null);
+                method.setSelected(on);
+                method.setTextSize(14);
+                method.setTextColor(on ? BLUE : MUTED);
+                pad(method,2,6);
+                tap(method,() -> {
+                    paymentIndex=chosen;
+                    for (int j=0;j<methods.getChildCount();j++) {
+                        Button b=(Button)methods.getChildAt(j);
+                        b.setSelected(j==chosen);
+                        b.setTextColor(j==chosen ? BLUE : MUTED);
+                        b.setBackground(a.shape(j==chosen ? TINT : CARD,0,14));
+                    }
+                });
+                methods.addView(method,weight());
+            }
+            payment.addView(methods);
+            content.addView(payment);
+            author.setSingleLine(true);
+            author.setHint("Продавец");
+            author.setContentDescription("Имя продавца, необязательно");
+            author.setText(seller);
+            author.setTextColor(INK);
+            author.setTextSize(15);
+            content.addView(author);
+        } else {
+            content.addView(text("Продажа вне маркета",14,MUTED,false));
         }
         TextView total = text("",20,INK,true);
         pad(total,4,12);
         content.addView(total);
-        Button confirm = button("Записать продажу",true,null);
+        Button confirm = button(replacing ? "Сохранить исправление" : "Записать продажу",true,null);
         content.addView(confirm,size(FULL,FIT));
         Runnable calculate = () -> {
             try {
-                long sum=0;
+                long sum=0, items=0;
                 for (int i=0;i<cart.length();i++) {
                     JSONObject line = cart.getJSONObject(i);
+                    items+=line.getInt("quantity");
                     sum = Math.addExact(sum,Math.multiplyExact(line.getLong("priceKop"),(long)line.getInt("quantity")));
                 }
-                total.setText("Итого   "+a.money(sum/100.0));
-                confirm.setEnabled(hasItems());
+                total.setText(items+" шт.   ·   "+a.money(sum/100.0));
+                confirm.setEnabled(cart.length()>0);
             } catch (ArithmeticException | JSONException error) {
                 confirm.setEnabled(false);
                 total.setText("Проверьте сумму");
@@ -132,7 +193,7 @@ final class SaleScreen extends StoreUi {
                     gap(name,10);
                     LinearLayout caption = column();
                     caption.addView(text(p.optString("name"),16,INK,true));
-                    caption.addView(text("На складе "+p.optInt("stock")+" шт.",13,MUTED,false));
+                    caption.addView(text("Доступно "+available(p)+" шт. · "+a.money(p.optDouble("price",0)),13,MUTED,false));
                     name.addView(caption,weight());
                     Button remove = link("×",() -> {cart.remove(pos);run();});
                     remove.setTextSize(22);
@@ -172,7 +233,8 @@ final class SaleScreen extends StoreUi {
                     Button minus = link("−",() -> change(line,-1,this));
                     Button plus = link("+",() -> change(line,1,this));
                     minus.setEnabled(n>1);
-                    plus.setEnabled(n<p.optInt("stock"));
+                    plus.setEnabled(n<available(p));
+                    if (n>available(p)) caption.addView(text("Проверьте остаток",13,ORANGE,true));
                     minus.setContentDescription("Уменьшить количество · "+p.optString("name"));
                     plus.setContentDescription("Увеличить количество · "+p.optString("name"));
                     minus.setTextSize(22); plus.setTextSize(22);
@@ -184,7 +246,13 @@ final class SaleScreen extends StoreUi {
                 }
                 list.addView(link("+ Добавить товар",() -> {
                     dialog.dismiss();
-                    a.showPage("products");
+                    if (event) a.market.go("sell"); else a.showPage("products");
+                }),size(FULL,FIT));
+                if (event) list.addView(link(replacing ? "Отменить исправление" : "Очистить чек",() -> {
+                    boolean correction=replacing;
+                    clear();
+                    dialog.dismiss();
+                    if (correction) a.market.go("receipts");
                 }),size(FULL,FIT));
                 calculate.run();
             }
@@ -192,22 +260,29 @@ final class SaleScreen extends StoreUi {
         draw.run();
         content.setFocusableInTouchMode(true);
         content.requestFocus();
+        Runnable readOptions=() -> {
+            if (event) {
+                seller=author.getText().toString().trim();
+            }
+        };
         dialog.setOnDismissListener(d -> {
-            marketId = hasItems() ? ids.get(Math.max(0,market.getSelectedItemPosition())) : null;
-            a.refreshCart();
+            readOptions.run();
+            if (!hasItems()) clear();
+            if (event) a.market.refreshCart();
+            else a.refreshCart();
         });
         tap(confirm,() -> {
             confirm.setEnabled(false);
-            String chosen = ids.get(Math.max(0,market.getSelectedItemPosition()));
-            if (!a.checkout(receiptId,chosen,cart)) {
+            readOptions.run();
+            if (!a.checkout(receiptId,marketId,cart,event ? PAYMENTS[paymentIndex] : "",seller,replacing)) {
                 confirm.setEnabled(true);
                 return;
             }
-            cart = new JSONArray();
-            receiptId = UUID.randomUUID().toString();
+            boolean corrected=replacing;
+            clear();
             dialog.dismiss();
-            a.showPage("home");
-            toast("Продажа записана");
+            if (event) a.market.go(corrected ? "receipts" : "sell"); else a.showPage("home");
+            toast(corrected ? "Чек исправлен" : "Продажа записана");
         });
         dialog.show();
     }
@@ -234,7 +309,7 @@ final class SaleScreen extends StoreUi {
         SimpleDateFormat date = new SimpleDateFormat("d MMM yyyy · HH:mm",new Locale("ru"));
         for (int i=receipts.length()-1;i>=0;i--) {
             JSONObject receipt = receipts.optJSONObject(i);
-            if (receipt==null || (market!=null && !market.optString("id").equals(receipt.optString("marketId")))) continue;
+            if (receipt==null || receipt.optBoolean("void") || (market!=null && !market.optString("id").equals(receipt.optString("marketId")))) continue;
             if (day!=null && !day.equals(receipt.optString("date"))) continue;
             JSONArray lines = receipt.optJSONArray("lines");
             if (lines==null) continue;

@@ -155,6 +155,28 @@ class StoreUi {
         parent.addView(line);
         return line;
     }
+    LinearLayout figures(String[] labels,String[] values) {
+        LinearLayout panel=group(), cells=row();
+        pad(panel,8,12);
+        for (int i=0;i<values.length;i++) {
+            if (i>0) {
+                View line=new View(a);
+                line.setBackgroundColor(LINE);
+                cells.addView(line,size(1,36));
+            }
+            LinearLayout cell=column();
+            cell.setGravity(Gravity.CENTER);
+            int size=values[i].length()<=4 ? 25 : values[i].length()<=7 ? 19 : 14;
+            TextView value=text(values[i],size,i==values.length-1 ? BLUE : INK,true);
+            value.setGravity(Gravity.CENTER);
+            cell.addView(value);
+            cell.addView(text(labels[i],13,MUTED,false));
+            cells.addView(cell,weight());
+        }
+        panel.addView(cells);
+        return panel;
+    }
+
     void metric(LinearLayout group, String label, String value, int color) {
         if (group.getChildCount() > 0) divider(group,15);
         LinearLayout line = row();
