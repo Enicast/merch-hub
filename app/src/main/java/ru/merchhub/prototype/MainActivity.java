@@ -46,7 +46,10 @@ import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** Native Android Views prototype; all records stay in this app's private storage. */
 public class MainActivity extends Activity {
@@ -54,6 +57,7 @@ public class MainActivity extends Activity {
     private static final int EXPORT_REQUEST = 201, PHOTO_REQUEST = 202;
     private static final int PAPER=Color.rgb(248,243,234), CARD=Color.rgb(255,250,244), INK=Color.rgb(48,37,31), GREEN=Color.rgb(40,86,65), MUTED=Color.rgb(109,98,90), ACCENT=Color.rgb(187,105,69), LINE=Color.rgb(228,216,202);
     private JSONObject data;
+    private ProductTags tags;
     private UpdateChecker updates;
     private LinearLayout root, body, navigation;
     private String current = "home", pendingExport;
@@ -69,6 +73,11 @@ public class MainActivity extends Activity {
             String saved=getSharedPreferences(STORE, MODE_PRIVATE).getString("data", null);
             data=saved == null ? demo() : new JSONObject(saved);
         } catch (Exception e) { data=demo(); Toast.makeText(this,"Не удалось прочитать данные, показаны примеры",Toast.LENGTH_LONG).show(); }
+        try {
+            tags = ProductTags.load(data);
+        } catch (JSONException e) {
+            throw new IllegalStateException("Не удалось подготовить теги каталога", e);
+        }
         root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(PAPER);
         // Android 15+ draws edge-to-edge for apps targeting API 35. Keep touch
         // targets and content clear of the transparent system bars.
@@ -159,7 +168,7 @@ public class MainActivity extends Activity {
             bitmap.recycle();return name;
         }catch(Exception e){Toast.makeText(this,"Не удалось открыть фотографию",Toast.LENGTH_LONG).show();return null;}
     }
-    View photoView(String filename, String type, int size){
+    View photoView(String filename, int size){
         Bitmap b=loadPhoto(filename,dp(size));
         if(b!=null){ImageView image=new ImageView(this);image.setImageBitmap(b);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setBackground(shape(0xffece9d9,0,14));image.setClipToOutline(true);image.setContentDescription("Фото товара");return image;}
         LinearLayout placeholder=column();placeholder.setGravity(Gravity.CENTER);placeholder.setBackground(shape(0xffece9d9,0,14));
@@ -183,9 +192,9 @@ public class MainActivity extends Activity {
         JSONObject d=obj();
         try {
             d.put("products",arr(
-                obj("id","p1","name","Стикер «Котик в листьях»","shelfName","Стикер «Котик»","type","Стикер","cost",45,"price",99,"stock",24,"status","В наличии","producer","Самостоятельно"),
-                obj("id","p2","name","Значок «Веточка»","shelfName","Значок «Веточка»","type","Значок","cost",120,"price",299,"stock",5,"status","В наличии","producer","Типография"),
-                obj("id","p3","name","Открытка «Лес»","shelfName","Открытка «Лес»","type","Открытка","cost",35,"price",150,"stock",12,"status","В наличии","producer","Коллект")));
+                obj("id","p1","name","Стикер «Котик в листьях»","shelfName","Стикер «Котик»","cost",45,"price",99,"stock",24,"status","В наличии","producer","Самостоятельно"),
+                obj("id","p2","name","Значок «Веточка»","shelfName","Значок «Веточка»","cost",120,"price",299,"stock",5,"status","В наличии","producer","Типография"),
+                obj("id","p3","name","Открытка «Лес»","shelfName","Открытка «Лес»","cost",35,"price",150,"stock",12,"status","В наличии","producer","Коллект")));
             d.put("shelves",arr(obj("id","s1","name","Кофе и мерч","city","Москва","contact","","commission",15,"columns","Название,Количество,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p1","p2"),"payments",arr()),obj("id","s2","name","Арт-лавка","city","Санкт-Петербург","contact","","commission",20,"columns","Товар,Штук,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p3"),"payments",arr())));
             d.put("markets",arr(obj("id","m1","name","Городской маркет","city","Москва","date",dateAfter(25),"deadline",dateAfter(14),"reminder",7,"submitted",false,"accepted",false,"paid",false,"revenue",0,"salesDone",false)));
             d.put("suppliers",arr(obj("id","t1","name","ПринтЛес","what","Открытки, стикеры","contact","","vk","")));
@@ -194,7 +203,15 @@ public class MainActivity extends Activity {
         }catch(JSONException ignored){}return d;
     }
     public JSONArray items(String key){JSONArray a=data.optJSONArray(key);if(a==null){a=new JSONArray();try{data.put(key,a);}catch(JSONException ignored){}}return a;}
-    public void persist(){if(!getSharedPreferences(STORE,MODE_PRIVATE).edit().putString("data",data.toString()).commit()) Toast.makeText(this,"Не удалось сохранить данные",Toast.LENGTH_LONG).show();}
+    public void persist() {
+        try {
+            tags.store(data);
+            if (getSharedPreferences(STORE, MODE_PRIVATE).edit().putString("data", data.toString()).commit()) return;
+        } catch (JSONException e) {
+            android.util.Log.e("MerchHub", "Cannot serialize tags", e);
+        }
+        Toast.makeText(this, "Не удалось сохранить данные", Toast.LENGTH_LONG).show();
+    }
     public void showPage(String key){
         current=key;body.removeAllViews();navigation.removeAllViews();
         View page;
@@ -232,7 +249,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<markets.length()&&taskCount<3;i++){JSONObject m=markets.optJSONObject(i);JSONArray notes=m==null?null:m.optJSONArray("notes");if(notes==null)continue;for(int j=0;j<notes.length()&&taskCount<3;j++){JSONObject note=notes.optJSONObject(j);if(note==null||note.optBoolean("done"))continue;CheckBox check=new CheckBox(this);check.setText(note.optString("text")+" · "+m.optString("name"));check.setTextColor(INK);check.setTextSize(14);check.setButtonTintList(android.content.res.ColorStateList.valueOf(GREEN));check.setMinHeight(dp(44));check.setOnCheckedChangeListener((button,checked)->{try{note.put("done",checked);persist();}catch(JSONException ignored){}});tasks.addView(check);taskCount++;}}
         if(taskCount==0){TextView empty=text("Нет незавершённых пометок. Добавить их можно в карточке маркета.",13,MUTED,false);empty.setPadding(0,dp(8),0,0);tasks.addView(empty);}p.addView(tasks);
         LinearLayout low=card();low.setBackground(shape(0xfff8e7dc,0,18));LinearLayout lowHead=new LinearLayout(this);lowHead.setGravity(Gravity.CENTER_VERTICAL);lowHead.addView(new AppIcon("products",ACCENT),new LinearLayout.LayoutParams(dp(26),dp(26)));LinearLayout lowTitles=column();LinearLayout.LayoutParams lowTitleParams=new LinearLayout.LayoutParams(0,-2,1);lowTitleParams.leftMargin=dp(12);lowHead.addView(lowTitles,lowTitleParams);lowTitles.addView(text("Низкий остаток товаров",18,INK,true));int lowCount=0;for(int i=0;i<products.length();i++){JSONObject x=products.optJSONObject(i);if(x!=null&&x.optInt("stock")<=5&&!"Снято".equals(s(x,"status")))lowCount++;}lowTitles.addView(text(lowCount==0?"Всё в наличии":lowCount+" позиций — пора пополнить",13,MUTED,false));lowHead.addView(text("›",28,INK,false));low.addView(lowHead);
-        if(lowCount>0){HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);LinearLayout tiles=new LinearLayout(this);tiles.setPadding(0,dp(10),0,0);int added=0;for(int i=0;i<products.length()&&added<6;i++){JSONObject x=products.optJSONObject(i);if(x==null||x.optInt("stock")>5||"Снято".equals(s(x,"status")))continue;LinearLayout tile=column();tile.setPadding(dp(7),dp(7),dp(7),dp(7));tile.setBackground(shape(CARD,LINE,12));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(116),-2);if(added>0)tp.leftMargin=dp(7);tile.addView(photoView(x.optString("photoFile",""),s(x,"type"),64),new LinearLayout.LayoutParams(-1,dp(64)));TextView nm=text(s(x,"name"),13,INK,true);nm.setMaxLines(2);nm.setEllipsize(android.text.TextUtils.TruncateAt.END);nm.setPadding(0,dp(5),0,0);tile.addView(nm);tile.addView(text("Осталось "+x.optInt("stock")+" шт.",12,ACCENT,true));tiles.addView(tile,tp);added++;}strip.addView(tiles);low.addView(strip);}low.setOnClickListener(v->showPage("products"));low.setContentDescription("Низкий остаток товаров. Открыть каталог");p.addView(low);
+        if(lowCount>0){HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);LinearLayout tiles=new LinearLayout(this);tiles.setPadding(0,dp(10),0,0);int added=0;for(int i=0;i<products.length()&&added<6;i++){JSONObject x=products.optJSONObject(i);if(x==null||x.optInt("stock")>5||"Снято".equals(s(x,"status")))continue;LinearLayout tile=column();tile.setPadding(dp(7),dp(7),dp(7),dp(7));tile.setBackground(shape(CARD,LINE,12));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(116),-2);if(added>0)tp.leftMargin=dp(7);tile.addView(photoView(x.optString("photoFile",""),64),new LinearLayout.LayoutParams(-1,dp(64)));TextView nm=text(s(x,"name"),13,INK,true);nm.setMaxLines(2);nm.setEllipsize(android.text.TextUtils.TruncateAt.END);nm.setPadding(0,dp(5),0,0);tile.addView(nm);tile.addView(text("Осталось "+x.optInt("stock")+" шт.",12,ACCENT,true));tiles.addView(tile,tp);added++;}strip.addView(tiles);low.addView(strip);}low.setOnClickListener(v->showPage("products"));low.setContentDescription("Низкий остаток товаров. Открыть каталог");p.addView(low);
         LinearLayout upcoming=card();LinearLayout upcomingHead=new LinearLayout(this);upcomingHead.setGravity(Gravity.CENTER_VERTICAL);upcomingHead.addView(new AppIcon("markets",GREEN),new LinearLayout.LayoutParams(dp(24),dp(24)));TextView upTitle=text("Ближайшие маркеты",18,INK,true);LinearLayout.LayoutParams upLp=new LinearLayout.LayoutParams(0,-2,1);upLp.leftMargin=dp(10);upcomingHead.addView(upTitle,upLp);upcomingHead.addView(text("›",28,INK,false));upcoming.addView(upcomingHead);
         int shown=0;String now=dateAfter(0);java.util.ArrayList<JSONObject> sortedMarkets=new java.util.ArrayList<>();for(int i=0;i<markets.length();i++){JSONObject m=markets.optJSONObject(i);if(m!=null&&!s(m,"date").isEmpty()&&s(m,"date").compareTo(now)>=0)sortedMarkets.add(m);}java.util.Collections.sort(sortedMarkets,(a,b)->s(a,"date").compareTo(s(b,"date")));
         for(JSONObject m:sortedMarkets){if(shown++==3)break;LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(10),0,0);TextView dateChip=text(day(s(m,"date")),12,GREEN,true);dateChip.setGravity(Gravity.CENTER);dateChip.setPadding(dp(7),dp(8),dp(7),dp(8));dateChip.setBackground(shape(0xffe6eadc,0,10));row.addView(dateChip,new LinearLayout.LayoutParams(dp(80),-2));LinearLayout info=column();LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(12);row.addView(info,lp);info.addView(text(s(m,"name"),15,INK,true));info.addView(text(s(m,"city"),13,MUTED,false));upcoming.addView(row);}if(shown==0){TextView empty=text("Нет предстоящих маркетов.",13,MUTED,false);empty.setPadding(0,dp(9),0,0);upcoming.addView(empty);}upcoming.setOnClickListener(v->showPage("markets"));p.addView(upcoming);
@@ -246,22 +263,246 @@ public class MainActivity extends Activity {
         p.addView(updateButton);
         return scroll(p);
     }
+    private Button tagButton(String label, boolean selected) {
+        Button b = btn(label, selected);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setTextSize(14);
+        b.setPadding(dp(13), dp(6), dp(13), dp(6));
+        b.setBackground(shape(selected ? GREEN : CARD, selected ? 0 : LINE, 22));
+        b.setSelected(selected);
+        return b;
+    }
+
+    private void tagNameDialog(ProductTags source, String id, Consumer<String> onSave) {
+        boolean create = id == null;
+        LinearLayout form = page();
+        EditText field = input(form, "Название тега", create ? "" : source.name(id), false, false);
+        field.setHint("Например, летняя коллекция");
+        field.setSelection(field.length());
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(create ? "Новый тег" : "Переименовать тег")
+                .setView(form).setNegativeButton("Отмена", null)
+                .setPositiveButton(create ? "Создать" : "Сохранить", null).create();
+        dialog.setOnShowListener(d -> {
+            Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            save.setOnClickListener(v -> {
+                String name = field.getText().toString();
+                String savedId;
+                try {
+                    if (create) savedId = source.create(name);
+                    else {
+                        source.rename(id, name);
+                        savedId = id;
+                    }
+                } catch (IllegalArgumentException ex) {
+                    field.setError(ex.getMessage());
+                    return;
+                }
+                dialog.dismiss();
+                onSave.accept(savedId);
+            });
+            field.setOnEditorActionListener((v, action, event) -> {
+                if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+                save.performClick();
+                return true;
+            });
+            field.requestFocus();
+        });
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dialog.show();
+    }
+
+    private void manageTags(Runnable onChange) {
+        LinearLayout body = page();
+        Button add = btn("+ Создать тег", true);
+        body.addView(add);
+        LinearLayout rows = column();
+        body.addView(rows);
+        class TagList implements Runnable {
+            void changed() {
+                persist();
+                onChange.run();
+                run();
+            }
+
+            @Override public void run() {
+                rows.removeAllViews();
+                if (tags.ids().isEmpty()) {
+                    space(rows, 12);
+                    rows.addView(text("Теги можно присвоить любым товарам в каталоге.", 14, MUTED, false));
+                }
+                for (String id : tags.ids()) {
+                    LinearLayout row = new LinearLayout(MainActivity.this);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    String name = tags.name(id);
+                    Button rename = btn(name, false);
+                    rename.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                    rename.setContentDescription("Переименовать тег «" + name + "»");
+                    rename.setOnClickListener(v -> tagNameDialog(tags, id, result -> changed()));
+                    row.addView(rename, new LinearLayout.LayoutParams(0, -2, 1));
+                    Button delete = btn("Удалить", false);
+                    delete.setTextColor(ACCENT);
+                    delete.setContentDescription("Удалить тег «" + name + "»");
+                    delete.setOnClickListener(v -> new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Удалить тег «" + name + "»?")
+                            .setMessage("Тег исчезнет из всех карточек. Товары и остатки сохранятся.")
+                            .setNegativeButton("Отмена", null)
+                            .setPositiveButton("Удалить", (dialog, which) -> {
+                                try {
+                                    tags.delete(id, items("products"));
+                                    changed();
+                                } catch (JSONException ex) {
+                                    Toast.makeText(MainActivity.this, "Не удалось удалить тег", Toast.LENGTH_LONG).show();
+                                }
+                            }).show());
+                    LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(-2, -2);
+                    right.leftMargin = dp(8);
+                    row.addView(delete, right);
+                    space(rows, 8);
+                    rows.addView(row);
+                }
+            }
+        }
+        TagList refresh = new TagList();
+        add.setOnClickListener(v -> tagNameDialog(tags, null, result -> refresh.changed()));
+        refresh.run();
+        new AlertDialog.Builder(this).setTitle("Теги каталога").setView(scroll(body))
+                .setMessage("Нажмите на название, чтобы изменить его.")
+                .setPositiveButton("Готово", null).show();
+    }
+
+    private void productTagPicker(LinearLayout form, ProductTags draft, Set<String> selected) {
+        space(form, 14);
+        form.addView(text("Теги", 14, INK, true));
+        form.addView(text("Можно выбрать несколько или оставить без тегов.", 13, MUTED, false));
+        space(form, 8);
+        TagFlow choices = new TagFlow(this);
+        form.addView(choices, new LinearLayout.LayoutParams(-1, -2));
+        Runnable refresh = new Runnable() {
+            @Override public void run() {
+                choices.removeAllViews();
+                for (String id : draft.ids()) {
+                    boolean checked = selected.contains(id);
+                    Button chip = tagButton((checked ? "✓ " : "") + draft.name(id), checked);
+                    chip.setOnClickListener(v -> {
+                        if (!selected.add(id)) selected.remove(id);
+                        run();
+                    });
+                    choices.addView(chip);
+                }
+                Button add = tagButton("+ Новый тег", false);
+                add.setTextColor(GREEN);
+                add.setOnClickListener(v -> tagNameDialog(draft, null, id -> {
+                    selected.add(id);
+                    run();
+                }));
+                choices.addView(add);
+            }
+        };
+        refresh.run();
+    }
+
+    private void renderTagFilters(LinearLayout filters, Set<String> selected, Runnable onChange) {
+        filters.removeAllViews();
+        if (tags.ids().isEmpty()) return;
+        Button all = tagButton("Все", selected.isEmpty());
+        all.setOnClickListener(v -> {
+            selected.clear();
+            onChange.run();
+        });
+        filters.addView(all);
+        for (String id : tags.ids()) {
+            boolean checked = selected.contains(id);
+            Button chip = tagButton((checked ? "✓ " : "") + tags.name(id), checked);
+            chip.setMaxWidth(dp(220));
+            chip.setOnClickListener(v -> {
+                if (!selected.add(id)) selected.remove(id);
+                onChange.run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(6);
+            filters.addView(chip, lp);
+        }
+    }
+
+    private void showProductTags(LinearLayout card, JSONObject product) {
+        Set<String> assigned = tags.selection(product);
+        if (assigned.isEmpty()) return;
+        space(card, 10);
+        TagFlow group = new TagFlow(this);
+        for (String id : assigned) {
+            TextView label = text(tags.name(id), 13, GREEN, true);
+            label.setPadding(dp(10), dp(5), dp(10), dp(5));
+            label.setBackground(shape(0xffe6eadc, 0, 12));
+            group.addView(label);
+        }
+        card.addView(group, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private View catalog(){
         LinearLayout p=page();heading(p,"Каталог мерча",null);
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("⌕   Поиск по названию");search.setTextSize(15);search.setTextColor(INK);search.setHintTextColor(MUTED);search.setPadding(dp(15),0,dp(15),0);search.setBackground(shape(CARD,LINE,14));LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,dp(50));searchParams.topMargin=dp(10);p.addView(search,searchParams);
-        String[] types={"Все","Открытка","Стикер","Футболка","Значок","Брелок","Прочее"};final String[] chosen={"Все типы"};
-        HorizontalScrollView scroller=new HorizontalScrollView(this);scroller.setHorizontalScrollBarEnabled(false);LinearLayout chips=new LinearLayout(this);chips.setPadding(0,dp(9),0,dp(6));scroller.addView(chips);p.addView(scroller);
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("⌕   Поиск по названию или тегу");search.setTextSize(15);search.setTextColor(INK);search.setHintTextColor(MUTED);search.setPadding(dp(15),0,dp(15),0);search.setBackground(shape(CARD,LINE,14));LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,dp(50));searchParams.topMargin=dp(10);p.addView(search,searchParams);
+        Set<String> selected = new LinkedHashSet<>();
+        LinearLayout tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setPadding(0, dp(9), 0, dp(9));
+        Button manage = tagButton("Теги", false);
+        manage.setTextColor(GREEN);
+        tools.addView(manage);
+        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        LinearLayout filters = new LinearLayout(this);
+        filters.setGravity(Gravity.CENTER_VERTICAL);
+        filters.setPadding(dp(8), 0, 0, 0);
+        scroller.addView(filters);
+        tools.addView(scroller, new LinearLayout.LayoutParams(0, -2, 1));
+        p.addView(tools);
+        TextView filterHint = text("Показаны товары со всеми выбранными тегами.", 13, MUTED, false);
+        filterHint.setPadding(0, 0, 0, dp(8));
+        p.addView(filterHint);
         LinearLayout lowRow=new LinearLayout(this);lowRow.setGravity(Gravity.CENTER_VERTICAL);lowRow.setPadding(dp(12),0,dp(10),0);lowRow.setBackground(shape(0xfff8eadf,LINE,13));lowRow.addView(new AppIcon("products",ACCENT),new LinearLayout.LayoutParams(dp(25),dp(25)));TextView lowText=text("Заканчивается",15,INK,true);LinearLayout.LayoutParams lowLp=new LinearLayout.LayoutParams(0,-2,1);lowLp.leftMargin=dp(10);lowRow.addView(lowText,lowLp);Switch low=new Switch(this);low.setContentDescription("Показать только заканчивающиеся товары");lowRow.addView(low);p.addView(lowRow,new LinearLayout.LayoutParams(-1,dp(52)));
-        space(p,10);Button add=btn("+  Добавить товар",true);add.setOnClickListener(v->productDialog(null));p.addView(add,new LinearLayout.LayoutParams(-1,dp(48)));
-        LinearLayout list=column();p.addView(list);Runnable update=()->renderProducts(list,search.getText().toString(),chosen[0],low.isChecked());
-        for(String type:types){Button chip=btn(type,false);chip.setAllCaps(false);chip.setTextSize(13);chip.setPadding(dp(14),0,dp(14),0);chip.setMinWidth(0);chip.setMinimumWidth(0);chip.setMinHeight(dp(40));chip.setMinimumHeight(dp(40));LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-2,dp(40));clp.rightMargin=dp(6);chips.addView(chip,clp);Runnable restyle=()->{boolean active=(type.equals("Все")?"Все типы":type).equals(chosen[0]);chip.setTextColor(active?Color.WHITE:INK);chip.setBackground(shape(active?GREEN:CARD,active?0:LINE,20));};chip.setOnClickListener(v->{chosen[0]=type.equals("Все")?"Все типы":type;for(int i=0;i<chips.getChildCount();i++){Button child=(Button)chips.getChildAt(i);boolean active=child==chip;child.setTextColor(active?Color.WHITE:INK);child.setBackground(shape(active?GREEN:CARD,active?0:LINE,20));}update.run();});restyle.run();}
+        space(p,10);
+        Button add = btn("+  Добавить товар", true);
+        p.addView(add, new LinearLayout.LayoutParams(-1, dp(48)));
+        LinearLayout list = column();
+        p.addView(list);
+        Runnable update = new Runnable() {
+            @Override public void run() {
+                selected.retainAll(tags.ids());
+                manage.setText(tags.ids().isEmpty() ? "+ Создать тег" : "Теги");
+                renderTagFilters(filters, selected, this);
+                filterHint.setVisibility(selected.size() > 1 ? View.VISIBLE : View.GONE);
+                renderProducts(list, search.getText().toString(), selected, low.isChecked(), this);
+            }
+        };
+        manage.setOnClickListener(v -> {
+            if (tags.ids().isEmpty()) {
+                tagNameDialog(tags, null, id -> {
+                    persist();
+                    update.run();
+                });
+            } else manageTags(update);
+        });
+        add.setOnClickListener(v -> productDialog(null, update));
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){update.run();}public void afterTextChanged(Editable e){}});low.setOnCheckedChangeListener((button,checked)->update.run());update.run();return scroll(p);
     }
-    private void renderProducts(LinearLayout list,String query,String type,boolean onlyLow){list.removeAllViews();JSONArray a=items("products");int count=0;for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x==null)continue;String name=s(x,"name"), other=s(x,"shelfName");if(!"Все типы".equals(type)&&!type.equals(s(x,"type")))continue;if(onlyLow&&x.optInt("stock")>5)continue;if(!(name+" "+other).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))continue;count++;
+    private void renderProducts(LinearLayout list, String query, Set<String> selected,
+                                boolean onlyLow, Runnable refresh) {
+        list.removeAllViews();
+        JSONArray a = items("products");
+        int count = 0;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject x = a.optJSONObject(i);
+            if (x == null || (onlyLow && x.optInt("stock") > 5) || !tags.matches(x, query, selected)) continue;
+            String name = s(x, "name");
+            count++;
         LinearLayout c=card();LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(photoView(x.optString("photoFile", ""),s(x,"type"),64),new LinearLayout.LayoutParams(dp(64),dp(64)));
+        row.addView(photoView(x.optString("photoFile", ""),64),new LinearLayout.LayoutParams(dp(64),dp(64)));
         LinearLayout info=column();LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(0,-2,1);ip.leftMargin=dp(12);row.addView(info,ip);
-        info.addView(text(name,16,INK,true));space(info,4);info.addView(text(s(x,"type")+" · "+money(x.optDouble("price",0)),14,MUTED,false));space(info,4);TextView stockStatus=text("",13,GREEN,true);info.addView(stockStatus);c.addView(row);
+        info.addView(text(name,16,INK,true));space(info,4);info.addView(text(money(x.optDouble("price",0)),14,MUTED,false));space(info,4);TextView stockStatus=text("",13,GREEN,true);info.addView(stockStatus);c.addView(row);
+        showProductTags(c, x);
         space(c,12);
         LinearLayout stockRow=new LinearLayout(this);stockRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView stockLabel=text("Остаток",14,INK,true);stockRow.addView(stockLabel,new LinearLayout.LayoutParams(0,-2,1));
@@ -270,30 +511,37 @@ public class MainActivity extends Activity {
         Button plus=btn("+",false);plus.setPadding(0,0,0,0);plus.setMinWidth(0);plus.setMinimumWidth(0);plus.setTextSize(23);plus.setContentDescription("Увеличить остаток: "+name);stockRow.addView(plus,new LinearLayout.LayoutParams(dp(48),dp(48)));c.addView(stockRow);
         Runnable refreshStock=()->{int value=x.optInt("stock",0);quantity.setText(value+" шт.");quantity.setContentDescription("Остаток: "+value+" штук");stockStatus.setText(value<=5?"Заканчивается · "+s(x,"status"):s(x,"status"));stockStatus.setTextColor(value<=5?ACCENT:GREEN);minus.setEnabled(value>0);minus.setAlpha(value>0?1f:0.4f);plus.setEnabled(value<Integer.MAX_VALUE);plus.setAlpha(value<Integer.MAX_VALUE?1f:0.4f);};
         minus.setOnClickListener(v->{if(changeStock(x,-1)){refreshStock.run();}});
-        plus.setOnClickListener(v->{if(changeStock(x,1)){if(onlyLow&&x.optInt("stock")>5)renderProducts(list,query,type,true);else refreshStock.run();}});refreshStock.run();
-        space(c,10);Button edit=btn("Изменить",false);edit.setOnClickListener(v->productDialog(x));c.addView(edit);list.addView(c);}
+        plus.setOnClickListener(v->{if(changeStock(x,1)){if(onlyLow&&x.optInt("stock")>5)refresh.run();else refreshStock.run();}});refreshStock.run();
+        space(c,10);Button edit=btn("Изменить",false);edit.setOnClickListener(v->productDialog(x, refresh));c.addView(edit);list.addView(c);}
         if(count==0){TextView empty=text("Товаров не найдено. Добавьте позицию или измените фильтр.",14,MUTED,false);empty.setPadding(0,dp(20),0,0);list.addView(empty);}}
     private boolean changeStock(JSONObject product,int delta){int value=product.optInt("stock",0);if((delta<0&&value<=0)||(delta>0&&value==Integer.MAX_VALUE))return false;try{product.put("stock",value+delta);persist();return true;}catch(JSONException e){Toast.makeText(this,"Не удалось изменить остаток",Toast.LENGTH_LONG).show();return false;}}
     private EditText input(LinearLayout form,String label,String value,boolean numeric,boolean integer){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);e.setTextColor(INK);e.setTextSize(16);if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(integer?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL));form.addView(e);return e;}
     private Spinner pick(LinearLayout form,String label,String[] options,String value){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);Spinner e=new Spinner(this);e.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));for(int i=0;i<options.length;i++)if(options[i].equals(value))e.setSelection(i);form.addView(e);return e;}
-    private void productDialog(JSONObject existing){
-        JSONObject x=existing==null?obj("id",id(),"type","Стикер","status","В наличии","producer","Самостоятельно","cost",0,"price",0,"stock",0):existing;
+    private void productDialog(JSONObject existing, Runnable onSave){
+        JSONObject x=existing==null?obj("id",id(),"status","В наличии","producer","Самостоятельно","cost",0,"price",0,"stock",0):existing;
         LinearLayout form=page(); final String initialPhoto=x.optString("photoFile","");final String[] chosenPhoto={initialPhoto};final boolean[] saved={false};
         LinearLayout photoArea=column();photoArea.setGravity(Gravity.CENTER);photoArea.setBackground(shape(0xffefe7da,0,16));photoArea.setPadding(dp(10),dp(10),dp(10),dp(10));form.addView(photoArea);
-        Runnable refreshPhoto=()->{photoArea.removeAllViews();photoArea.addView(photoView(chosenPhoto[0],s(x,"type"),140),new LinearLayout.LayoutParams(dp(140),dp(140)));};refreshPhoto.run();
+        Runnable refreshPhoto=()->{photoArea.removeAllViews();photoArea.addView(photoView(chosenPhoto[0],140),new LinearLayout.LayoutParams(dp(140),dp(140)));};refreshPhoto.run();
         LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER);Button choose=btn("Выбрать фото",false),remove=btn("Убрать",false);
         actions.addView(choose,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(48),1);rp.leftMargin=dp(8);actions.addView(remove,rp);space(form,8);form.addView(actions);
         choose.setOnClickListener(v->{photoResult=filename->{if(!chosenPhoto[0].equals(initialPhoto)){File old=productPhotoFile(chosenPhoto[0]);if(old!=null)old.delete();}chosenPhoto[0]=filename;refreshPhoto.run();};try{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,PHOTO_REQUEST);}catch(Exception e){photoResult=null;Toast.makeText(this,"Не удалось открыть выбор фотографии",Toast.LENGTH_LONG).show();}});
         remove.setOnClickListener(v->{if(!chosenPhoto[0].equals(initialPhoto)){File old=productPhotoFile(chosenPhoto[0]);if(old!=null)old.delete();}chosenPhoto[0]="";refreshPhoto.run();});
         EditText name=input(form,"Внутреннее название",s(x,"name"),false,false), shelfName=input(form,"Название для полок и маркетов",s(x,"shelfName"),false,false);
-        Spinner type=pick(form,"Тип",new String[]{"Открытка","Стикер","Футболка","Значок","Брелок","Прочее"},s(x,"type"));
+        ProductTags draft = tags.copy();
+        Set<String> selected = draft.selection(x);
+        productTagPicker(form, draft, selected);
         EditText cost=input(form,"Себестоимость, ₽",x.optString("cost","0"),true,false),price=input(form,"Цена продажи, ₽",x.optString("price","0"),true,false),stock=input(form,"Остаток, шт.",x.optString("stock","0"),true,true);
         Spinner status=pick(form,"Статус",new String[]{"В производстве","В наличии","Закончилось","Снято"},s(x,"status")),producer=pick(form,"Где производится",new String[]{"Типография","Коллект","Самостоятельно"},s(x,"producer"));
         AlertDialog dlg=new AlertDialog.Builder(this).setTitle(existing==null?"Новый товар":"Редактирование товара").setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dlg.setOnDismissListener(d->{photoResult=null;if(!saved[0]&&!chosenPhoto[0].equals(initialPhoto)){File f=productPhotoFile(chosenPhoto[0]);if(f!=null)f.delete();}});
         dlg.setOnShowListener(v->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
             String nm=name.getText().toString().trim();if(nm.isEmpty()){name.setError("Введите название");return;}double c=Double.parseDouble(cost.getText().toString().replace(',','.')), pr=Double.parseDouble(price.getText().toString().replace(',','.'));int st=Integer.parseInt(stock.getText().toString());if(!Double.isFinite(c)||!Double.isFinite(pr)||c<0||pr<0||st<0)throw new NumberFormatException();
-            x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);x.put("type",type.getSelectedItem());x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.getSelectedItem());x.put("producer",producer.getSelectedItem());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);persist();saved[0]=true;dlg.dismiss();showPage("products");
+            x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.getSelectedItem());x.put("producer",producer.getSelectedItem());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
+            tags = draft;
+            persist();
+            saved[0] = true;
+            dlg.dismiss();
+            onSave.run();
         }catch(Exception err){Toast.makeText(this,"Проверьте цену, себестоимость и остаток",Toast.LENGTH_LONG).show();}}));dlg.show();
     }
     public void exportCsv(String filename,String csv){pendingExport=csv;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,filename);try{startActivityForResult(intent,EXPORT_REQUEST);}catch(Exception e){pendingExport=null;Toast.makeText(this,"Не удалось открыть сохранение файла",Toast.LENGTH_LONG).show();}}

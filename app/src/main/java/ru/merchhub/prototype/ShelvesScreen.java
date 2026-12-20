@@ -215,7 +215,7 @@ public final class ShelvesScreen {
             LinearLayout item = bareColumn(a);
             item.setPadding(0, dp(a, 8), 0, dp(a, 8));
             LinearLayout itemHeader = row(a);
-            itemHeader.addView(a.photoView(p.optString("photoFile", ""), p.optString("type", ""), 48), new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
+            itemHeader.addView(a.photoView(p.optString("photoFile", ""), 48), new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
             LinearLayout itemInfo = bareColumn(a); LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, -2, 1); ip.leftMargin = dp(a, 10); itemHeader.addView(itemInfo, ip);
             itemInfo.addView(subheading(a, name));
             itemInfo.addView(muted(a, "На складе: " + p.optInt("stock", 0) + " шт.", 13));
@@ -262,7 +262,7 @@ public final class ShelvesScreen {
         LinearLayout selectedCard = card(a);
         for (Line line : lines) {
             LinearLayout item = row(a); item.setPadding(0, dp(a, 6), 0, dp(a, 6));
-            item.addView(a.photoView(line.product.optString("photoFile", ""), line.product.optString("type", ""), 44), new LinearLayout.LayoutParams(dp(a, 44), dp(a, 44)));
+            item.addView(a.photoView(line.product.optString("photoFile", ""), 44), new LinearLayout.LayoutParams(dp(a, 44), dp(a, 44)));
             TextView title = text(a, line.product.optString("shelfName", line.product.optString("name")), 14); title.setTypeface(null, Typeface.BOLD);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1); lp.leftMargin = dp(a, 10); item.addView(title, lp);
             TextView number = text(a, line.quantity + " шт.", 14); item.addView(number); selectedCard.addView(item);
@@ -315,7 +315,7 @@ public final class ShelvesScreen {
         if (usual != null) for (int i = 0; i < usual.length(); i++) for (int j = 0; j < products.length(); j++) {
             JSONObject product = products.optJSONObject(j);
             if (product != null && usual.optString(i).equals(product.optString("id")) && !product.optString("photoFile", "").isEmpty())
-                return a.photoView(product.optString("photoFile", ""), product.optString("type", ""), size);
+                return a.photoView(product.optString("photoFile", ""), size);
         }
         return new Tile(a, "shelf", size);
     }
