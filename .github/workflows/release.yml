@@ -81,7 +81,9 @@ jobs:
           PY
           sleep 2
           adb exec-out screencap -p > update.png
-          sleep 5
+          sleep 2.5
+          adb exec-out screencap -p > result.png
+          sleep 2.5
           adb shell pidof ru.merchhub.app
           adb logcat -d -b crash > crash.log
           if grep -q 'Process: ru.merchhub.app,' crash.log; then cat crash.log; exit 1; fi
@@ -93,5 +95,6 @@ jobs:
             home.png
             home.xml
             update.png
+            result.png
             crash.log
           retention-days: 7
