@@ -5,11 +5,30 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'ru.merchhub.prototype'
+        applicationId 'ru.merchhub.app'
         minSdk 24
         targetSdk 35
-        versionCode 4
-        versionName '0.4'
+        versionCode 5
+        versionName '0.5.0'
     }
 
+    compileOptions {
+        encoding 'UTF-8'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
 }

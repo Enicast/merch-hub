@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
     private static final int EXPORT_REQUEST = 201, PHOTO_REQUEST = 202;
     private static final int PAPER=Color.rgb(248,243,234), CARD=Color.rgb(255,250,244), INK=Color.rgb(48,37,31), GREEN=Color.rgb(40,86,65), MUTED=Color.rgb(109,98,90), ACCENT=Color.rgb(187,105,69), LINE=Color.rgb(228,216,202);
     private JSONObject data;
+    private UpdateChecker updates;
     private LinearLayout root, body, navigation;
     private String current = "home", pendingExport;
     private java.util.function.Consumer<String> photoResult;
@@ -81,11 +82,24 @@ public class MainActivity extends Activity {
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(20),dp(12),dp(20),dp(12));
         header.addView(new AppIcon("brand",ACCENT),new LinearLayout.LayoutParams(dp(36),dp(36)));
         TextView brand=text("Мерч-хаб",23,INK,true);LinearLayout.LayoutParams brandParams=new LinearLayout.LayoutParams(0,-2,1);brandParams.setMargins(dp(10),0,0,0);header.addView(brand,brandParams);
-        LinearLayout searchAction=column();searchAction.setGravity(Gravity.CENTER);searchAction.addView(new AppIcon("search",INK),new LinearLayout.LayoutParams(dp(24),dp(24)));searchAction.setContentDescription("Открыть каталог и поиск");searchAction.setOnClickListener(v->showPage("products"));header.addView(searchAction,new LinearLayout.LayoutParams(dp(48),dp(48)));root.addView(header);
+        LinearLayout searchAction=column();searchAction.setGravity(Gravity.CENTER);searchAction.addView(new AppIcon("search",INK),new LinearLayout.LayoutParams(dp(24),dp(24)));searchAction.setContentDescription("Открыть каталог и поиск");searchAction.setOnClickListener(v->showPage("products"));header.addView(searchAction,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        updates = new UpdateChecker(this);
+        LinearLayout updateAction = column();
+        updateAction.setGravity(Gravity.CENTER);
+        updateAction.addView(new AppIcon("updates", INK), new LinearLayout.LayoutParams(dp(24), dp(24)));
+        updateAction.setContentDescription("Проверить обновления");
+        updateAction.setOnClickListener(v -> updates.check(true));
+        header.addView(updateAction, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        root.addView(header);
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         navigation=new LinearLayout(this);navigation.setOrientation(LinearLayout.HORIZONTAL);navigation.setBackgroundColor(CARD);navigation.setPadding(dp(3),dp(6),dp(3),dp(6));navigation.setElevation(dp(4));root.addView(navigation);
         setContentView(root);showPage(current);
     }
+    @Override protected void onStart() {
+        super.onStart();
+        updates.check(false);
+    }
+
     private int dp(float v){return (int)(getResources().getDisplayMetrics().density*v+0.5f);}
     /** Small line icons drawn at a real, accessible size independently of font glyphs. */
     private final class AppIcon extends View {
@@ -98,6 +112,14 @@ public class MainActivity extends Activity {
                 case "products": canvas.drawRoundRect(new RectF(3,3,10,10),1,1,stroke);canvas.drawRoundRect(new RectF(14,3,21,10),1,1,stroke);canvas.drawRoundRect(new RectF(3,14,10,21),1,1,stroke);canvas.drawRoundRect(new RectF(14,14,21,21),1,1,stroke);break;
                 case "shelves": canvas.drawRoundRect(new RectF(3,9,21,20),1.5f,1.5f,stroke);line(canvas,5,9,7,4);line(canvas,7,4,17,4);line(canvas,17,4,19,9);line(canvas,3,14,21,14);break;
                 case "markets": canvas.drawRoundRect(new RectF(3,5,21,21),1.5f,1.5f,stroke);line(canvas,3,10,21,10);line(canvas,8,2,8,7);line(canvas,16,2,16,7);line(canvas,8,14,9,14);line(canvas,13,14,14,14);line(canvas,8,18,9,18);break;
+                case "updates":
+                    canvas.drawArc(3,3,21,21, -36, 302, false, stroke);
+                    line(canvas,19.5f,1,19.5f,7);
+                    line(canvas,13.5f,7,19.5f,7);
+                    line(canvas,12,8,12,16);
+                    line(canvas,8,12,12,16);
+                    line(canvas,16,12,12,16);
+                    break;
                 case "search": canvas.drawCircle(10,10,6,stroke);line(canvas,14.5f,14.5f,20.5f,20.5f);break;
                 case "production": {Path p=new Path();for(int i=0;i<24;i++){double angle=i*Math.PI/12;float r=(i%3==0||i%3==1)?10f:8f;float x=12+(float)Math.cos(angle)*r,y=12+(float)Math.sin(angle)*r;if(i==0)p.moveTo(x,y);else p.lineTo(x,y);}p.close();canvas.drawPath(p,stroke);canvas.drawCircle(12,12,3.3f,stroke);break;}
                 case "brand": canvas.drawRoundRect(new RectF(4,8,20,21),2,2,stroke);canvas.drawArc(new RectF(8,2,16,13),180,180,false,stroke);line(canvas,9,16,15,12);line(canvas,10,13,12,15);line(canvas,13,13,14,16);break;
@@ -217,7 +239,12 @@ public class MainActivity extends Activity {
         StringBuilder due=new StringBuilder();for(int i=0;i<markets.length();i++){JSONObject m=markets.optJSONObject(i);if(m==null)continue;String deadline=s(m,"deadline");if(!m.optBoolean("submitted")&&!deadline.isEmpty()&&deadline.compareTo(now)>=0&&deadline.compareTo(dateAfter(m.optInt("reminder",7)))<=0)due.append(s(m,"name")).append(" · до ").append(day(deadline)).append("\n");}
         simpleCard(p,"Заявки на маркеты",due.length()>0?due.toString().trim():"Скорых дедлайнов нет. Напоминания видны при открытии приложения.","Открыть маркеты","markets");
         int unpaid=0;for(int i=0;i<shelves.length();i++){JSONObject sh=shelves.optJSONObject(i);JSONArray payments=sh==null?null:sh.optJSONArray("payments");if(payments!=null)for(int j=0;j<payments.length();j++){JSONObject payment=payments.optJSONObject(j);if(payment!=null&&!payment.optBoolean("paid"))unpaid++;}}
-        simpleCard(p,"Оплаты полок",unpaid==0?"Нет неоплаченных записей.":"Ожидают оплаты: "+unpaid,"Открыть полки","shelves");int active=0;for(int i=0;i<orders.length();i++){JSONObject o=orders.optJSONObject(i);if(o!=null&&!"Завершён".equals(s(o,"status")))active++;}simpleCard(p,"Производство и коллект","Активных коллектов: "+active,"Открыть производство","production");return scroll(p);
+        simpleCard(p,"Оплаты полок",unpaid==0?"Нет неоплаченных записей.":"Ожидают оплаты: "+unpaid,"Открыть полки","shelves");int active=0;for(int i=0;i<orders.length();i++){JSONObject o=orders.optJSONObject(i);if(o!=null&&!"Завершён".equals(s(o,"status")))active++;}simpleCard(p,"Производство и коллект","Активных коллектов: "+active,"Открыть производство","production");
+        space(p, 14);
+        Button updateButton = btn("Проверить обновления · v" + BuildConfig.VERSION_NAME, false);
+        updateButton.setOnClickListener(v -> updates.check(true));
+        p.addView(updateButton);
+        return scroll(p);
     }
     private View catalog(){
         LinearLayout p=page();heading(p,"Каталог мерча",null);
