@@ -37,14 +37,14 @@ final class HelperScreen extends StoreUi {
         if (Build.VERSION.SDK_INT>=26) code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         page.addView(panel);
         gap(page,14);
-        TextView hint=text("Вы получите доступ к товарам и чату одного маркета. При обрыве связи чеки останутся на этом телефоне до отправки.",14,MUTED,false);
+        TextView hint=text("Вам доступны товары, чат и выдача оплаченных скетчей одного маркета. При обрыве связи чеки останутся на этом телефоне до отправки.",14,MUTED,false);
         page.addView(button("Подключиться",true,() -> {
             String who=name.getText().toString().trim(), value=RecoveryCode.clean(code.getText().toString());
             if (who.isEmpty() || who.length()>32 || !value.matches("[2-9A-HJ-NP-Z]{12}")) {
                 toast("Укажите имя до 32 знаков и код из 12 знаков");return;
             }
             code.setText("");
-            waitFor(() -> HubApi.call(null,"POST","/assist",new JSONObject().put("name",who).put("code",value)),
+            waitFor(() -> HubApi.call(null,"POST","/assist",new JSONObject().put("name",who).put("code",value).put("version",2)),
                     response -> {
                         String id=response.getString("room");
                         if (!a.team.helper().isEmpty() && !id.equals(a.team.helper())) {
@@ -87,12 +87,13 @@ final class HelperScreen extends StoreUi {
             return;
         }
         new MerchDialog.Builder(a).setTitle("Совместные продажи")
-                .setMessage("На сервер отправятся название маркета, список товаров с ценами и остатками. Помощник увидит только этот список и чат. Для начала нужна сеть.\n\nДальше оба телефона смогут продавать офлайн. Перед завершением дождитесь отправки всех чеков. Изменение цен, возвраты и отложенные чеки доступны в обычном режиме.")
+                .setMessage("Помощник получит фото, названия, цены, зоны, акции и остатки этого маркета. На сервер также отправятся номера и статусы скетчей для выдачи. Для начала нужна сеть.\n\nДальше оба телефона смогут продавать офлайн. Перед завершением дождитесь отправки всех чеков. Изменение цен, возвраты и отложенные чеки доступны в обычном режиме.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w) -> {
                     String id=TeamSales.id(), key=market.optString("id");
                     try {
-                        JSONObject payload=TeamSales.open(a,market);
-                        waitFor(() -> HubApi.call(a.team.token(false),"POST","/teams/"+id+"/open",payload),response -> {
+                        org.json.JSONArray files=new org.json.JSONArray();
+                        JSONObject payload=TeamSales.open(a,market,files);
+                        waitFor(() -> HubApi.call(a.team.token(false),"POST","/teams/"+id+"/open",TeamPhotos.upload(a,payload,files)),response -> {
                             if (a.market.current()!=market) {toast("Откройте маркет ещё раз");return;}
                             a.team.init(id,payload);
                             if (a.editMarket(key,(data,m) -> {

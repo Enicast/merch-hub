@@ -35,6 +35,11 @@ final class TeamSales {
                 MarketStock.ensure(seq==cursor+1,"Загружаем недостающие чеки");
                 cursor=seq;
             }
+            if (event.has("kind")) {
+                if (data==source) data=new JSONObject(source.toString());
+                BoothPlan.apply(MarketStock.require(data,marketId),event);
+                continue;
+            }
             String key="team:"+room+":"+event.getString("request");
             if (SaleBook.find(data.optJSONArray("receipts"),key)!=null) continue;
             long time=event.getLong("time");
@@ -72,17 +77,28 @@ final class TeamSales {
         return kept;
     }
 
-    static JSONObject open(MainActivity a,JSONObject m) throws JSONException {
+    static JSONObject open(MainActivity a,JSONObject m,JSONArray files) throws JSONException {
+        MarketOffers.validate(m,a.items("products"));
         JSONArray items=new JSONArray(), goods=MarketStock.goods(m);
         for (int i=0;i<goods.length();i++) {
             JSONObject line=goods.getJSONObject(i);
             JSONObject p=SaleBook.find(a.items("products"),line.getString("id"));
             MarketStock.ensure(p!=null,"Товар не найден");
             int remaining=MarketStock.remaining(line);
-            if (remaining>0) items.put(new JSONObject().put("id",line.getString("id"))
-                    .put("name",p.getString("name")).put("quantity",remaining).put("priceKop",SaleBook.unitPrice(p)));
+            JSONObject item=new JSONObject().put("id",line.getString("id"))
+                    .put("name",p.getString("name")).put("quantity",remaining).put("priceKop",SaleBook.unitPrice(p));
+            String zone=BoothPlan.zone(m,p.getString("id"));
+            if (!zone.isEmpty()) item.put("zone",zone);
+            items.put(item);
+            files.put(p.optString("photoFile"));
         }
-        MarketStock.ensure(items.length()>0,"На маркете нет доступных товаров");
-        return new JSONObject().put("name",m.getString("name")).put("items",items);
+        MarketStock.ensure(items.length()>0,"На маркете нет товаров");
+        JSONArray rules=new JSONArray(MarketOffers.list(m).toString());
+        for (int i=rules.length()-1;i>=0;i--) {
+            JSONArray ids=rules.getJSONObject(i).getJSONArray("ids");
+            for (int j=ids.length()-1;j>=0;j--) if (SaleBook.find(items,ids.getString(j))==null) ids.remove(j);
+            if (ids.length()==0) rules.remove(i);
+        }
+        return new JSONObject().put("version",2).put("name",m.getString("name")).put("items",items).put("deals",rules);
     }
 }

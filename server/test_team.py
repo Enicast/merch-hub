@@ -138,5 +138,60 @@ class TeamTest(unittest.TestCase):
                 self.assertEqual(0,db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0])
             self.assertEqual(1,db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0])
 
+    def modern(self):
+        plan={"name":"Ярмарка","version":2,
+              "items":[{**self.item,"zone":"Папка","quantity":6}],
+              "deals":[{"id":"d","title":"Стикеры","base":9999,"ids":["p"],"amount":25000,"units":3}],
+              "photos":{"p":"/9j/2Q=="}}
+        self.request("POST",self.url+"open",plan,self.owner)
+        pin=self.request("POST",self.url+"invite",{},self.owner)["code"]
+        body={"code":pin,"name":"Катя"}
+        self.request("POST","/assist",body,status=426)
+        return self.request("POST","/assist",{**body,"version":2})["token"]
+
+    def test_scoped_photos_and_discount_enforced(self):
+        guest=self.modern()
+        state=self.request("GET",self.url+"state/0",token=guest)
+        self.assertNotIn("photos",state)
+        self.assertTrue(state["items"][0]["photo"])
+        self.assertEqual("Папка",state["items"][0]["zone"])
+        self.assertEqual({"p":"/9j/2Q=="},self.request("GET",self.url+"photos",token=guest)["photos"])
+        self.cart["cart"][0]["quantity"]=4
+        self.request("POST",self.url+"sale",self.cart,guest,409)
+        self.cart["saving"]=4997
+        for i in range(2):
+            self.request("POST",self.url+"sale",self.cart,guest)
+        self.request("POST",self.url+"ready",{"seen":1,"images":1,"pending":0,"deals":1},guest)
+        result=self.request("GET",self.url+"state/0",token=self.owner)
+        self.assertEqual(2,result["items"][0]["quantity"])
+        self.assertEqual(1,result["last"])
+        self.assertEqual(1,result["helpers"][0]["ready"]["images"])
+
+    def test_sketch_privacy_handover_and_replay(self):
+        guest=self.modern()
+        key="f"*32
+        row={"id":key,"number":1,"status":"ready"}
+        self.request("POST",self.url+"board",{"board":[{**row,"brief":"private"}]},self.owner,400)
+        self.request("POST",self.url+"board",{"board":[row]},guest,403)
+        self.request("POST",self.url+"board",{"board":[row]},self.owner)
+        self.request("POST",self.url+"give",{"id":key},guest,409)
+        row["status"]="pickup"
+        self.request("POST",self.url+"board",{"board":[row]},self.owner)
+        self.request("POST",self.url+"give",{"id":key},guest)
+        self.request("POST",self.url+"board",{"board":[row]},self.owner)
+        self.request("POST",self.url+"give",{"id":key},guest,409)
+        row["status"]="delivered"
+        self.assertEqual([row],self.request("GET",self.url+"state/0",token=guest)["board"])
+
+    def test_demand_does_not_change_stock(self):
+        guest=self.modern()
+        ask={"request":"n","time":100,"product":"p","kind":"ask"}
+        for i in range(2):
+            self.request("POST",self.url+"demand",ask,guest)
+        self.request("POST",self.url+"demand",{**ask,"request":"u","kind":"undo","target":"n"},guest)
+        result=self.request("GET",self.url+"state/0",token=self.owner)
+        self.assertEqual(["ask","undo"],[e["kind"] for e in result["sales"]])
+        self.assertEqual(6,result["items"][0]["quantity"])
+
 
 del _Fixture

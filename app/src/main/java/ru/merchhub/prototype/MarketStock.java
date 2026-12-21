@@ -133,6 +133,7 @@ final class MarketStock {
             ensure(p!=null && line.getInt("quantity")>0 &&
                     free(data,p,id,null)>=line.getInt("quantity"),"Не хватает товара для маркета");
         }
+        MarketOffers.validate(m,data.getJSONArray("products"));
         long end=endTime(now,m.optInt("opens",600),m.optInt("closes",1140));
         m.put("marketState",LIVE).put("startedAt",now).put("endsAt",end);
     }

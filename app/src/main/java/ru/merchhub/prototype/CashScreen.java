@@ -32,6 +32,10 @@ final class CashScreen extends StoreUi {
         metric(panel,"СБП",money(till.transfer),INK);
         if (till.other>0) metric(panel,"Без способа оплаты",money(till.other),ORANGE);
         metric(panel,"Выручка",money(report.revenue),BLUE);
+        if (report.sketchKop>0) {
+            metric(panel,"Товары",money(report.revenue-report.sketchKop),INK);
+            metric(panel,"Скетчи",money(report.sketchKop),INK);
+        }
         page.addView(panel);
         gap(page,10);
         long opening=market.optLong("openingKop");

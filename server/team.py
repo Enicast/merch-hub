@@ -1,4 +1,5 @@
 """Temporary market access. A helper credential is never an account credential."""
+import base64
 import json
 import re
 import secrets
@@ -22,6 +23,15 @@ CREATE TABLE IF NOT EXISTS tickets (
     nonce TEXT NOT NULL, sender TEXT NOT NULL, receipt BLOB NOT NULL,
     PRIMARY KEY(room,seq), UNIQUE(room,nonce)
 );
+CREATE TABLE IF NOT EXISTS booth (
+    room TEXT PRIMARY KEY REFERENCES teams ON DELETE CASCADE,
+    deals BLOB NOT NULL, photos BLOB NOT NULL, board BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS readiness (
+    helper TEXT PRIMARY KEY REFERENCES helpers ON DELETE CASCADE,
+    stamp INTEGER NOT NULL, seen INTEGER NOT NULL, images INTEGER NOT NULL,
+    deals INTEGER NOT NULL, pending INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY, room TEXT NOT NULL REFERENCES teams ON DELETE CASCADE,
     nonce TEXT NOT NULL, sender TEXT NOT NULL, label TEXT NOT NULL,
@@ -38,6 +48,7 @@ def disconnect_all(db, owner):
 def clean_backup(db):
     db.execute("DELETE FROM helpers")
     db.execute("DELETE FROM messages")
+    db.execute("UPDATE booth SET photos='{}',board='[]'")
     db.execute("UPDATE teams SET invitation=NULL, ended=1")
 
 
@@ -47,14 +58,119 @@ def integer(number, low, high):
     return number
 
 
+def visual_plan(data, items):
+    deals, photos = data.get("deals", []), data.get("photos", {})
+    if not isinstance(deals, list) or not isinstance(photos, dict) or len(deals)>1000:
+        raise m.Problem(400, "invalid_plan")
+    seen = set()
+    for rule in deals:
+        if not isinstance(rule, dict) or set(rule)!={"id","ids","title","units","base","amount"}:
+            raise m.Problem(400, "invalid_offer")
+        m.text(rule["id"], 64)
+        m.text(rule["title"], 180)
+        count = integer(rule["units"], 2, 100)
+        base = integer(rule["base"], 1, 10**12)
+        integer(rule["amount"], 0, count*base-1)
+        if not isinstance(rule["ids"], list) or not rule["ids"]:
+            raise m.Problem(400, "empty_offer")
+        for key in rule["ids"]:
+            if not isinstance(key,str) or key in seen or key not in items or items[key]["priceKop"]!=base:
+                raise m.Problem(400, "overlap_or_price")
+            seen.add(key)
+    for key, image in photos.items():
+        if key not in items or not isinstance(image,str) or len(image)>24000:
+            raise m.Problem(400,"invalid_image")
+        try:
+            jpeg=base64.b64decode(image,validate=True)
+        except ValueError:
+            raise m.Problem(400,"invalid_image")
+        if not jpeg.startswith(b"\xff\xd8") or not jpeg.endswith(b"\xff\xd9"):
+            raise m.Problem(400,"invalid_image")
+        items[key]["photo"]=True
+    return deals, photos
+
+
+def savings(cart, deals):
+    counts = {line["id"]:line["quantity"] for line in cart}
+    return sum((sum(counts.get(key,0) for key in rule["ids"])//rule["units"]) *
+               (rule["units"]*rule["base"]-rule["amount"]) for rule in deals)
+
+
+def booth_action(db, team, sender, action, data, now):
+    room=team["id"]
+    plan=db.execute("SELECT board FROM booth WHERE room=?",(room,)).fetchone()
+    if not plan:
+        raise m.Problem(404,"not_available")
+    if action=="photos":
+        return {"photos":json.loads(db.execute("SELECT photos FROM booth WHERE room=?",(room,)).fetchone()[0])}
+    if action=="ready":
+        values=[integer(data.get(k),0,1000000) for k in ("seen","images","deals","pending")]
+        db.execute("INSERT OR REPLACE INTO readiness VALUES(?,?,?,?,?,?)",(sender,now,*values))
+        return {"ok":True}
+    if action=="demand":
+        m.limit(db,"demand:"+room,300,60,now)
+        request=m.text(data.get("request"),64)
+        key=m.text(data.get("product"),100)
+        kind=data.get("kind")
+        if kind not in ("ask","undo") or key not in json.loads(team["items"]):
+            raise m.Problem(400,"invalid_request")
+        event={"request":request,"kind":kind,"product":key,"time":integer(data.get("time"),1,4102444800000)}
+        if kind=="undo":
+            target=event["target"]=m.text(data.get("target"),64)
+            original=db.execute("SELECT receipt FROM tickets WHERE room=? AND nonce=?",(room,target)).fetchone()
+            original=json.loads(original[0]) if original else {}
+            if original.get("kind")!="ask" or original.get("product")!=key or original.get("sender")!=sender:
+                raise m.Problem(409,"unknown_request")
+        prev=db.execute("SELECT receipt FROM tickets WHERE room=? AND nonce=?",(room,request)).fetchone()
+        if prev:
+            saved=json.loads(prev[0])
+            if any(saved.get(k)!=v for k,v in event.items()):
+                raise m.Problem(409,"request_conflict")
+            return {"ok":True}
+        m.capacity(db)
+        seq=team["seq"]+1
+        event.update(seq=seq,sender=sender)
+        db.execute("INSERT INTO tickets VALUES(?,?,?,?,?)",(room,seq,request,sender,m.encode(event)))
+        db.execute("UPDATE teams SET seq=? WHERE id=?",(seq,room))
+        return {"ok":True}
+    board=json.loads(plan["board"])
+    if action=="board":
+        rows=data.get("board")
+        if not isinstance(rows,list) or len(rows)>500:
+            raise m.Problem(400,"invalid_board")
+        old={r["id"]:r["status"] for r in board}
+        keys=set()
+        for i,row in enumerate(rows):
+            if (not isinstance(row,dict) or set(row)!={"id","number","status"}
+                    or not isinstance(row["id"],str) or not re.fullmatch("[a-f0-9]{32}",row["id"])
+                    or row["id"] in keys or integer(row["number"],1,500)!=i+1
+                    or row["status"] not in ("drawing","ready","pickup","delivered")):
+                raise m.Problem(400,"invalid_sketch")
+            keys.add(row["id"])
+            if old.get(row["id"])=="delivered":
+                row["status"]="delivered"
+        if set(old)-keys:
+            raise m.Problem(409,"stale_board")
+        board=rows
+    elif action=="give":
+        row=next((x for x in board if x["id"]==data.get("id")),None)
+        if row is None or row["status"]!="pickup":
+            raise m.Problem(409,"check_delivery")
+        row["status"]="delivered"
+    db.execute("UPDATE booth SET board=? WHERE room=?",(m.encode(board),room))
+    return {"ok":True}
+
+
 def create(db, room, actor, data, now):
-    if set(data) != {"name", "items"} or not isinstance(data["items"], list) or not 1 <= len(data["items"]) <= 1000:
+    extended = data.get("version")==2
+    allowed = {"name","items","version","deals","photos"} if extended else {"name","items"}
+    if set(data) - allowed or not isinstance(data.get("items"), list) or not 1 <= len(data["items"]) <= 1000:
         raise m.Problem(400, "invalid_market")
     m.capacity(db)
     m.limit(db, "new_team:" + actor, 30, 3600, now)
     items = {}
     for p in data["items"]:
-        if not isinstance(p, dict) or set(p) != {"id","name","priceKop","quantity"}:
+        if not isinstance(p, dict) or set(p)-({"zone"} if extended else set()) != {"id","name","priceKop","quantity"}:
             raise m.Problem(400, "invalid_item")
         key = m.text(p["id"], 100)
         if key in items:
@@ -62,11 +178,17 @@ def create(db, room, actor, data, now):
         items[key] = {"id": key, "name": m.text(p["name"], 180),
                       "priceKop": integer(p["priceKop"], 0, 10**12),
                       "quantity": integer(p["quantity"], 0, 1000000)}
+        if "zone" in p:
+            items[key]["zone"]=m.text(p["zone"],32)
+    if extended:
+        deals, photos=visual_plan(data,items)
     if sum(p["priceKop"] * p["quantity"] for p in items.values()) > 10**15:
         raise m.Problem(400, "invalid_total")
     db.execute("""INSERT INTO teams(id,owner,name,ended,items,seq)
                   VALUES(?,?,?,0,?,0)""",
-               (room, actor, m.text(data["name"], 180), m.encode(items)))
+               (room, actor, m.text(data.get("name"), 180), m.encode(items)))
+    if extended:
+        db.execute("INSERT INTO booth VALUES(?,?,?,?)",(room,m.encode(deals),m.encode(photos),b"[]"))
 
 
 def join(db, data, now):
@@ -77,6 +199,8 @@ def join(db, data, now):
     if not team:
         raise m.Problem(401, "invalid_invite")
     room = team["id"]
+    if data.get("version")!=2 and db.execute("SELECT 1 FROM booth WHERE room=?",(room,)).fetchone():
+        raise m.Problem(426,"update_required")
     if db.execute("SELECT COUNT(*) FROM helpers WHERE room=?", (room,)).fetchone()[0] >= 12:
         raise m.Problem(409, "team_full")
     token = secrets.token_urlsafe(32)
@@ -91,10 +215,18 @@ def state(db, team, owner, after, now):
               "ended": bool(team["ended"])}
     for item in result["items"]:
         item.pop("initial", None)
+    plan=db.execute("SELECT deals,board FROM booth WHERE room=?",(room,)).fetchone()
+    if plan:
+        result.update(version=2,deals=json.loads(plan["deals"]),board=json.loads(plan["board"]))
     result["messages"] = m.rows(db, """SELECT id, label AS name, body AS text, created AS time
                                         FROM messages WHERE room=? ORDER BY id""", room)
     if owner:
         result["helpers"] = m.rows(db, "SELECT id,name FROM helpers WHERE room=? ORDER BY rowid", room)
+        if plan:
+            for person in result["helpers"]:
+                ready=db.execute("SELECT * FROM readiness WHERE helper=?",(person["id"],)).fetchone()
+                if ready:
+                    person["ready"]={k:ready[k] for k in ("stamp","seen","images","deals","pending")}
         result["last"] = team["seq"]
         result["sales"] = [json.loads(row[0]) for row in db.execute(
             "SELECT receipt FROM tickets WHERE room=? AND seq>? ORDER BY seq LIMIT 30", (room, after))]
@@ -108,7 +240,7 @@ def sale(db, team, sender, label, data, now):
     previous = db.execute("SELECT sender,receipt FROM tickets WHERE room=? AND nonce=?", (room, nonce)).fetchone()
     if previous:
         ticket = json.loads(previous["receipt"])
-        if ticket["cart"] != data.get("cart") or ticket["payment"] != data.get("payment") or ticket["time"] != stamp:
+        if "cart" not in ticket or ticket["cart"] != data.get("cart") or ticket["payment"] != data.get("payment") or ticket["time"] != stamp:
             raise m.Problem(409, "request_conflict")
         return {"ok": True}
     m.capacity(db)
@@ -133,6 +265,9 @@ def sale(db, team, sender, label, data, now):
             raise m.Problem(400, "exceeds_allocation")
         p.setdefault("initial",p["quantity"])
         p["quantity"] -= n
+    rules=db.execute("SELECT deals FROM booth WHERE room=?",(room,)).fetchone()
+    if rules and integer(data.get("saving",0),0,10**15)!=savings(cart,json.loads(rules[0])):
+        raise m.Problem(409,"invalid_discount")
     seq = team["seq"] + 1
     receipt = {"seq":seq, "request":nonce, "time":stamp, "seller":label, "payment":method, "cart":cart}
     db.execute("INSERT INTO tickets VALUES(?,?,?,?,?)", (room, seq, nonce, sender, m.encode(receipt)))
@@ -141,11 +276,11 @@ def sale(db, team, sender, label, data, now):
 
 
 def dispatch(db, method, path, auth, data, now):
-    match = re.fullmatch(r"/teams/([a-f0-9]{32})/(open|state/[0-9]{1,10}|invite|kick|leave|sale|chat|end)", path)
+    match = re.fullmatch(r"/teams/([a-f0-9]{32})/(open|state/[0-9]{1,10}|invite|kick|leave|sale|chat|end|photos|ready|board|give|demand)", path)
     if not match:
         raise m.Problem(404, "not_found")
     room, action = match.groups()
-    if method != ("GET" if action.startswith("state/") else "POST"):
+    if method != ("GET" if action=="photos" or action.startswith("state/") else "POST"):
         raise m.Problem(405, "invalid_method")
     helper = None
     if auth.startswith("Bearer ") and len(auth) < 160:
@@ -157,7 +292,7 @@ def dispatch(db, method, path, auth, data, now):
         label = "Автор"
     else:
         sender, label = helper["id"], "Помощник · " + helper["name"]
-        if action not in ("sale","chat","leave") and not action.startswith("state/"):
+        if action not in ("sale","chat","leave","ready","photos","give","demand") and not action.startswith("state/"):
             raise m.Problem(403, "owner_only")
     team = db.execute("SELECT * FROM teams WHERE id=?", (room,)).fetchone()
     if not team and owner and action == "open":
@@ -173,12 +308,17 @@ def dispatch(db, method, path, auth, data, now):
         db.execute("UPDATE teams SET ended=1,invitation=NULL WHERE id=?", (room,))
         db.execute("DELETE FROM helpers WHERE room=?", (room,))
         db.execute("DELETE FROM messages WHERE room=?", (room,))
+        db.execute("UPDATE booth SET photos='{}' WHERE room=?",(room,))
         return {"ok": True}
     if team["ended"]:
         if not owner or not action.startswith("state/"):
             raise m.Problem(410, "ended")
     if action.startswith("state/"):
         return state(db, team, owner, int(action.split("/")[1]), now)
+    if action in ("ready","photos","board","give","demand"):
+        if owner and action=="ready":
+            raise m.Problem(403,"helper_only")
+        return booth_action(db,team,sender,action,data,now)
     if action == "invite":
         code = "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(12))
         until = now + 300

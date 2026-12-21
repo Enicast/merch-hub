@@ -194,9 +194,11 @@ final class SaleScreen extends StoreUi {
                 cash.setVisibility(isCash ? View.VISIBLE : View.GONE);
                 change.setVisibility(isCash ? View.VISIBLE : View.GONE);
                 change.setText("");
-                long sum=CashRegister.total(cart), items=0;
+                MarketOffers.Quote offer=MarketOffers.quote(cart,SaleBook.find(a.items("markets"),marketId));
+                long sum=offer.total, items=0;
                 for (int i=0;i<cart.length();i++) items+=cart.getJSONObject(i).getInt("quantity");
-                total.setText(items+" шт.   ·   "+a.money(sum/100.0));
+                total.setText(items+" шт.   ·   "+a.money(sum/100.0)
+                        +(offer.saving>0 ? "\nСкидка по акции "+a.money(offer.saving/100d) : ""));
                 long delta=0;
                 if (isCash) {
                     try {
@@ -395,8 +397,13 @@ final class SaleScreen extends StoreUi {
                 if (line==null || (product!=null && !product.optString("id").equals(line.optString("productId")))) continue;
                 int n = line.optInt("quantity");
                 double price = line.optLong("priceKop")/100.0;
-                sum += n*price;
-                metric(panel,line.optString("name"),n+" × "+a.money(price),INK);
+                sum+=MarketOffers.paid(line)/100d;
+                metric(panel,line.optString("name"),line.optLong("discountKop")>0 ?
+                        n+" шт. · "+a.money(MarketOffers.paid(line)/100d) : n+" × "+a.money(price),INK);
+            }
+            if (product==null && receipt.has("sketchId")) {
+                sum=receipt.optLong("totalKop")/100d;
+                metric(panel,"Скетч № "+receipt.optInt("sketchNumber"),receipt.optString("payment"),INK);
             }
             if (panel.getChildCount()==0) continue;
             JSONObject venue = SaleBook.find(a.items("markets"),receipt.optString("marketId"));

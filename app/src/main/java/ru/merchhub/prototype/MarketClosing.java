@@ -230,6 +230,16 @@ final class MarketClosing extends StoreUi {
                             .append(delta>0 ? "+" : "").append(delta).append(" шт.\n");
                 }
             }
+            JSONArray jobs=SketchBook.orders(m);
+            int open=0;
+            long due=0;
+            for (int j=0;j<jobs.length();j++) {
+                JSONObject job=jobs.optJSONObject(j);
+                if (!job.optBoolean("delivered")) open++;
+                due+=job.optLong("price")-job.optLong("paid");
+            }
+            if (open>0) question.append("\nНе выдано скетчей · ").append(open)
+                    .append(". Не получено ").append(money(due)).append(". Очередь закроется.\n");
             question.append("Остаток выйдет из резерва. Изменить чеки и расходы после завершения нельзя.");
             new MerchDialog.Builder(a).setTitle("Завершить маркет?").setMessage(question)
                     .setNegativeButton("Назад",null).setPositiveButton("Завершить",(d,w) -> {
@@ -327,8 +337,14 @@ final class MarketClosing extends StoreUi {
         money.addView(text(money(r.profit),32,r.profit<0 ? ORANGE : OK,true));
         hero.addView(money);
         metric(hero,"Выручка",money(r.revenue),INK);
+        if (SketchBook.orders(m).length()>0) {
+            metric(hero,"Товары",money(r.revenue-r.sketchKop),MUTED);
+            metric(hero,"Скетчи · получено",money(r.sketchKop),OK);
+            hero.addView(link("Список скетчей",() -> new SketchScreen(a,m.optString("id"),null).show()));
+        }
         metric(hero,"Все расходы",money(r.spent),INK);
         page.addView(hero);
+        new BoothScreen(a,m.optString("id"),null).demand(page);
         section(page,"Продажи","Все чеки",() -> next("archive"));
         LinearLayout chart=group(), plot=column();
         pad(plot,14,12);
@@ -422,6 +438,8 @@ final class MarketClosing extends StoreUi {
         StringBuilder text=new StringBuilder(m.optString("name")).append(" · ").append(date)
                 .append("\nПрибыль ").append(money(r.profit))
                 .append("\nВыручка ").append(money(r.revenue))
+                .append("\nТовары ").append(money(r.revenue-r.sketchKop))
+                .append("\nСкетчи ").append(money(r.sketchKop))
                 .append("\nНаличные ").append(money(till.cash))
                 .append("\nКарта ").append(money(till.card))
                 .append("\nСБП ").append(money(till.transfer))

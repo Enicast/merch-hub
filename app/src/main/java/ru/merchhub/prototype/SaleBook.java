@@ -83,6 +83,7 @@ final class SaleBook {
             day=original.getString("date");
             timestamp=original.getLong("time");
         }
+        MarketOffers.Quote quote=MarketOffers.quote(cart,market);
         Set<String> seen = new HashSet<>();
         long total = 0;
         JSONArray lines = new JSONArray();
@@ -95,7 +96,7 @@ final class SaleBook {
             if (p==null || n<1 || (!team && n>MarketStock.sellable(next,p,marketId)) || !seen.add(id))
                 throw new IllegalArgumentException("Проверьте доступные остатки");
             if (price<0) throw new IllegalArgumentException("Проверьте цену");
-            total = Math.addExact(total,Math.multiplyExact(price,(long)n));
+            total=Math.addExact(total,Math.multiplyExact(price,(long)n)-quote.discounts[i]);
             JSONObject previous=original==null ? null : lineFor(original,id);
             JSONObject paid=new JSONObject().put("productId",id).put("name",p.optString("name"))
                     .put("quantity",n).put("priceKop",price).put("photoFile",p.optString("photoFile"));
@@ -106,6 +107,7 @@ final class SaleBook {
                         .put("listPriceKop",previous.getLong("listPriceKop"))
                         .put("name",previous.optString("name")).put("photoFile",previous.optString("photoFile"));
             }
+            if (quote.discounts[i]>0) paid.put("discountKop",quote.discounts[i]);
             lines.put(paid);
             int deduct=n;
             if (market!=null) {
@@ -129,7 +131,7 @@ final class SaleBook {
         JSONObject receipt=original==null ? new JSONObject() : original;
         receipt.put("id",receiptId).put("date",day).put("time",timestamp)
                 .put("payment",payment).put("seller",seller.trim()).put("marketId",marketId)
-                .put("lines",lines).put("totalKop",total);
+                .put("lines",lines).put("totalKop",total).put("discountKop",quote.saving);
         if (market!=null && original==null) receipt.put("number",market.getInt("lastNumber"));
         if (original==null) receipts.put(receipt);
         else receipt.remove("void");
@@ -157,7 +159,7 @@ final class SaleBook {
 
     // Only on a private copy. Corrections reverse and replace the old check in one write.
     static void reverse(JSONObject data, JSONObject m, JSONObject receipt, long now) throws JSONException {
-        MarketStock.ensure(MarketStock.live(m) && !m.has("teamId") && receipt!=null && !receipt.optBoolean("void")
+        MarketStock.ensure(MarketStock.live(m) && !m.has("teamId") && receipt!=null && !receipt.has("sketchId") && !receipt.optBoolean("void")
                 && m.getString("id").equals(receipt.getString("marketId")),"Чек уже возвращён или маркет закрыт");
         JSONArray lines=receipt.getJSONArray("lines");
         for (int i=0;i<lines.length();i++) {
@@ -199,7 +201,7 @@ final class SaleBook {
             if (!marketDay(m,day)) continue;
             result.market = true;
             if (!m.optBoolean("salesDone")) result.openMarket = true;
-            if (m.optBoolean("salesDone") && m.optInt("receiptCount")==0)
+            if (m.optBoolean("salesDone") && m.optInt("receiptCount")==0 && m.optLong("sketchKop")==0)
                 result.revenue += m.optDouble("revenue",0);
         }
         result.points.add(result.revenue);

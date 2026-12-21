@@ -77,7 +77,7 @@ final class TeamSync {
         }
     }
 
-    void clear(String room) {file(room).delete();errors.remove(room);resetAlert(room);}
+    void clear(String room) {file(room).delete();TeamPhotos.clear(a,room);errors.remove(room);resetAlert(room);}
 
     void init(String room,JSONObject state) throws Exception {
         if (read(room)!=null) {errors.remove(room); resetAlert(room);return;}
@@ -91,7 +91,11 @@ final class TeamSync {
             if (log.optBoolean("closing") || (market==null && errors.getOrDefault(room,"").startsWith("Доступ закрыт"))) return false;
             JSONArray queue=log.getJSONArray("pending");
             if (state.optBoolean("ended")) return false;
-            JSONArray cart=ticket.getJSONArray("cart");
+            boolean demand=ticket.has("kind");
+            if (demand && (state.optInt("version")<2 ||
+                    SaleBook.find(state.optJSONArray("items"),ticket.optString("product"))==null)) return false;
+            JSONArray cart=demand ? new JSONArray() : ticket.getJSONArray("cart");
+            if (!demand && MarketOffers.quote(cart,state).saving!=ticket.optLong("saving")) return false;
             for (int i=0;i<cart.length();i++) {
                 JSONObject line=cart.getJSONObject(i);
                 JSONObject item=SaleBook.find(state.getJSONArray("items"),line.getString("id"));
@@ -135,6 +139,9 @@ final class TeamSync {
         JSONObject m=helper ? null : SaleBook.find(a.items("markets"),market);
         if (!helper && (m==null || !room.equals(m.optString("teamId")))) return;
         long cursor=helper ? 0 : m.optLong("teamSeq");
+        JSONArray board;
+        try {board=helper ? null : SketchBook.publicQueue(m);}
+        catch (Exception ex) {failure(room,"Проверьте очередь скетчей");return;}
         String url="/teams/"+room+"/";
         sending.add(room);
         new Thread(() -> {
@@ -143,10 +150,31 @@ final class TeamSync {
                 String token=token(helper);
                 for (int i=0;i<Math.min(30,queue.length());i++) {
                     JSONObject ticket=queue.getJSONObject(i);
-                    HubApi.call(token,"POST",url+"sale",ticket);
+                    HubApi.call(token,"POST",url+(ticket.has("kind") ? "demand" : "sale"),ticket);
                     sent.put(ticket);
                 }
+                JSONObject last=log.getJSONObject("state");
+                if (!helper && last.optInt("version")==2 && !log.optBoolean("closing")
+                        && !board.toString().equals(last.optString("board","[]")))
+                    HubApi.call(token,"POST",url+"board",new JSONObject().put("board",board));
                 JSONObject state=HubApi.call(token,"GET",url+"state/"+cursor,null);
+                if (state.optInt("version")==2 && helper) {
+                    JSONArray items=state.getJSONArray("items");
+                    for (int i=0;i<items.length();i++) items.getJSONObject(i).put("photoIndex",i);
+                    int expected=TeamPhotos.expected(items);
+                    int count=last.optInt("images");
+                    try {
+                        if (count!=expected || last.optInt("version")!=2) {
+                            count=TeamPhotos.cache(a,room,items,null);
+                            if (count<expected) count=TeamPhotos.cache(a,room,items,
+                                    HubApi.call(token,"GET",url+"photos",null).getJSONObject("photos"));
+                        }
+                        HubApi.call(token,"POST",url+"ready",new JSONObject().put("seen",items.length())
+                                .put("images",count).put("deals",MarketOffers.list(state).length())
+                                .put("pending",queue.length()-sent.length()));
+                    } catch (Exception ignored) { /* Receipt acknowledgements take priority over previews. */ }
+                    state.put("images",count);
+                }
                 a.runOnUiThread(() -> apply(room,market,state,sent));
             } catch (Exception ex) {
                 String reason=describe(ex);
@@ -160,6 +188,7 @@ final class TeamSync {
             switch (((HubApi.Error)ex).status) {
                 case 401: case 403: case 404: case 410: return "Доступ закрыт. Проверьте вход или запросите новый код.";
                 case 409: return "Проверьте состав команды и чеки";
+                case 426: return "Обновите приложение для входа в этот маркет";
                 case 429: return "Слишком много запросов. Повторим позже.";
                 case 400: case 413: return "Проверьте товары и данные чека";
                 case 507: return "Сервер заполнен. Обратитесь в поддержку.";
@@ -192,7 +221,10 @@ final class TeamSync {
                 state.remove("sales");
                 more=SaleBook.find(a.items("markets"),market).optLong("teamSeq")<state.getLong("last");
             }
-            log.put("pending",pending).put("state",state);
+            if (market!=null && SketchBook.hasDeliveries(SaleBook.find(a.items("markets"),market),state.optJSONArray("board"))
+                    && !a.editMarket(market,(data,x) -> SketchBook.receive(x,state.getJSONArray("board"))))
+                throw new IllegalStateException();
+            log.put("pending",pending).put("state",state).put("updatedAt",System.currentTimeMillis());
             if (!write(room,log)) throw new IllegalStateException();
             errors.remove(room);
             resetAlert(room);

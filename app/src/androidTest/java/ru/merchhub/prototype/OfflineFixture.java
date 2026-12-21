@@ -25,7 +25,23 @@ public final class OfflineFixture extends Instrumentation {
             LauncherIconCheck.verify(c);
             String room=TeamSales.id();
             JSONObject product=new JSONObject().put("name","Значок").put("id","p").put("priceKop",25000).put("quantity",3);
-            JSONObject state=new JSONObject().put("name","Тест без сети").put("items",new JSONArray().put(product));
+            JSONObject second=new JSONObject().put("name","Веточка").put("id","q").put("priceKop",25000).put("quantity",2);
+            JSONArray items=new JSONArray().put(product.put("zone","Стенд")).put(second.put("zone","Стол"));
+            android.graphics.Bitmap sheet=android.graphics.BitmapFactory.decodeResource(c.getResources(),R.drawable.demo_products);
+            for (int i=0;i<2;i++) {
+                items.getJSONObject(i).put("photo",true).put("photoIndex",i);
+                android.graphics.Bitmap crop=android.graphics.Bitmap.createBitmap(sheet,i*sheet.getWidth()/3,0,
+                        sheet.getWidth()/3,sheet.getHeight()/3);
+                try (FileOutputStream stream=new FileOutputStream(new File(c.getNoBackupFilesDir(),TeamPhotos.file(room,i)))) {
+                    android.graphics.Bitmap.createScaledBitmap(crop,168,168,true)
+                            .compress(android.graphics.Bitmap.CompressFormat.JPEG,80,stream);
+                }
+            }
+            JSONObject rule=new JSONObject().put("units",2).put("base",25000).put("amount",40000)
+                    .put("ids",new JSONArray().put("p").put("q"));
+            JSONObject state=new JSONObject().put("name","Тест без сети").put("items",items)
+                    .put("images",2).put("version",2).put("deals",new JSONArray().put(rule))
+                    .put("board",new JSONArray().put(new JSONObject().put("id",TeamSales.id()).put("number",1).put("status","pickup")));
             JSONObject log=new JSONObject().put("state",state).put("pending",new JSONArray());
             try (FileOutputStream stream=new FileOutputStream(new File(c.getNoBackupFilesDir(),"team-"+room+".json"))) {
                 stream.write(log.toString().getBytes(StandardCharsets.UTF_8));

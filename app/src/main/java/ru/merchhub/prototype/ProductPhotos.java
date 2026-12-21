@@ -68,7 +68,9 @@ final class ProductPhotos {
         image.setImageBitmap(bitmap);
     }
 
-    private Bitmap read(String file, int size) {
+    Bitmap read(String file, int size) {
+        if (file.matches("preview-[a-f0-9]{32}-[0-9]{1,4}[.]jpg"))
+            return BitmapFactory.decodeFile(new java.io.File(a.getNoBackupFilesDir(),file).getPath());
         if (!file.matches("demo:[0-8]")) return a.loadPhoto(file,Math.min(1000,a.dp(size)));
         if (samples == null) samples = BitmapFactory.decodeResource(a.getResources(),R.drawable.demo_products);
         if (samples == null) return null;

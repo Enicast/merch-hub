@@ -40,6 +40,7 @@ final class CatalogScreen extends StoreUi {
     private JSONObject shelf, event;
     private String supplyId;
     private SaleScreen marketSale;
+    private String zone="", lastAsk="", lastProduct="";
     private Button pickedFilter;
     private boolean pickedOnly;
     private TextView selectedTotal;
@@ -56,6 +57,9 @@ final class CatalogScreen extends StoreUi {
 
     View selling(JSONObject market, SaleScreen sale) {
         if (grid!=null) restore=position();
+        if (event==null || !event.optString("id").equals(market.optString("id"))) {
+            zone="";lastAsk="";lastProduct="";
+        }
         event=market;
         marketSale=sale;
         return create();
@@ -310,6 +314,14 @@ final class CatalogScreen extends StoreUi {
             rail.addView(chip("Все товары",!usualOnly,() -> {usualOnly=false;refresh.run();}));
             gap(rail,6);
         }
+        if (marketSale!=null && !BoothPlan.zones(event).isEmpty()) {
+            rail.addView(chip("Все зоны",zone.isEmpty(),() -> {zone="";refresh.run();}));
+            for (String name:BoothPlan.zones(event)) {
+                gap(rail,6);
+                rail.addView(chip(name,name.equals(zone),() -> {zone=name;refresh.run();}));
+            }
+            gap(rail,6);
+        }
         rail.addView(chip("Фильтр по тегам"+(selected.isEmpty() ? "  ⌄" : " · "+selected.size()),!selected.isEmpty(),
                 () -> tagSheet(refresh)));
         if (shelf==null && !preparing() && (selected.isEmpty() || event!=null)) {
@@ -337,6 +349,7 @@ final class CatalogScreen extends StoreUi {
     private boolean matches(JSONObject p,Set<String> ids,boolean all) {
         return p != null && (!Archive.hidden(p) || marketSale!=null || picking() && quantities.containsKey(p.optString("id"))) && (!pickedOnly || quantities.containsKey(p.optString("id")))
                 && (marketSale==null || SaleBook.find(MarketStock.goods(event),p.optString("id"))!=null)
+                && (marketSale==null || zone.isEmpty() || zone.equals(BoothPlan.zone(event,p.optString("id"))))
                 && (!usualOnly || usual.contains(p.optString("id")))
                 && (!lowOnly || a.low(p)) && a.tags().matches(p,query,ids,all);
     }
@@ -534,8 +547,28 @@ final class CatalogScreen extends StoreUi {
             tap(square,open);
             square.setContentDescription(name+", "+stock+(marketSale==null ? ". Открыть карточку" : ". Добавить в чек"));
             tap(copy,open);
+            if (marketSale!=null && count==0) {
+                add.setVisibility(View.GONE);
+                String id=product.optString("id");
+                tile.addView(button("Спросили +1",false,() -> ask(id,"")),size(FULL,FIT));
+                if (id.equals(lastProduct)) tile.addView(link("Отменить +1",() -> ask(id,lastAsk)));
+            }
             return tile;
         }
+    }
+
+    private void ask(String product,String undo) {
+        String market=event.optString("id");
+        try {
+            JSONObject action=BoothPlan.event(product,undo);
+            if (a.editMarket(market,(data,m) -> BoothPlan.apply(m,action))) {
+                lastAsk=undo.isEmpty() ? action.optString("request") : "";
+                lastProduct=undo.isEmpty() ? product : "";
+                event=SaleBook.find(a.items("markets"),market);
+                toast("Спросили · "+BoothPlan.requests(event,product));
+                a.market.go("sell");
+            }
+        } catch (Exception ex) {toast("Не удалось записать запрос");}
     }
 
     private void reservation(LinearLayout list,String icon,String name,String detail,boolean archived,Runnable open) {

@@ -241,6 +241,11 @@ public class MainActivity extends Activity {
         if(filename==null||!filename.matches("[a-zA-Z0-9_-]+\\.png"))return null;
         return new File(new File(getFilesDir(),"product-photos"),filename);
     }
+    boolean hasPhoto(String file) {
+        if (file.matches("demo:[0-8]")) return true;
+        File image=productPhotoFile(file);
+        return image!=null && image.isFile() && image.length()>0;
+    }
     Bitmap loadPhoto(String filename, int target){
         File f=productPhotoFile(filename);if(f==null||!f.isFile())return null;
         BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;

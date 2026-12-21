@@ -15,7 +15,7 @@ final class MarketDrafts {
 
     static void park(JSONObject market,String id,JSONArray cart,int method,String seller) throws JSONException {
         MarketStock.ensure(MarketStock.live(market) && cart.length()>0,"Нужен открытый чек");
-        long amount=CashRegister.total(cart);
+        long amount=MarketOffers.quote(cart,market).total;
         JSONArray carts=list(market);
         remove(market,id);
         carts.put(new JSONObject().put("id",id).put("cart",new JSONArray(cart.toString()))

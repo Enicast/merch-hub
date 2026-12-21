@@ -15,6 +15,7 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.ArrayList;
 import java.util.function.Consumer;
 
 /** Shared sales desk. Helpers have no access to the owner's local dashboard. */
@@ -30,7 +31,18 @@ final class TeamScreen extends StoreUi {
     private JSONArray cart=new JSONArray();
     private int tab, seen;
     private boolean busy;
-    private String previous="";
+    private String previous="",zone="",undo="",undoProduct="";
+    private final android.widget.GridView grid;
+    private final LinearLayout zoneBar;
+    private final ArrayList<JSONObject> visible=new ArrayList<>();
+    private JSONArray backlog;
+    private boolean modern;
+    private final android.widget.BaseAdapter tiles=new android.widget.BaseAdapter() {
+        public int getCount() {return visible.size();}
+        public JSONObject getItem(int i) {return visible.get(i);}
+        public long getItemId(int i) {return i;}
+        public View getView(int i,View unused,android.view.ViewGroup parent) {return product(getItem(i));}
+    };
 
     TeamScreen(MainActivity a,String room,String market) {
         super(a);
@@ -64,6 +76,15 @@ final class TeamScreen extends StoreUi {
         }
         root.addView(tabs);
         gap(root,6);
+        zoneBar=column();
+        root.addView(zoneBar);
+        grid=new android.widget.GridView(a);
+        grid.setNumColumns(Math.max(2,a.getResources().getConfiguration().screenWidthDp/185));
+        grid.setHorizontalSpacing(dp(10));
+        grid.setVerticalSpacing(dp(10));
+        grid.setSelector(android.R.color.transparent);
+        grid.setAdapter(tiles);
+        root.addView(grid,new LinearLayout.LayoutParams(FULL,0,1));
         content=column();
         scroller=scroll(content);
         root.addView(scroller,new LinearLayout.LayoutParams(FULL,0,1));
@@ -130,7 +151,7 @@ final class TeamScreen extends StoreUi {
         String error=a.team.error(room);
         label.setText(state.optString("name"));
         int n=pending.length();
-        String hint=(owner ? "Автор" : "Помощник")+"  ·  "+(n==0 ? "Нет чеков в очереди" : "К отправке · "+n);
+        String hint=(owner ? "Автор" : "Помощник")+"  ·  "+(n==0 ? "Очередь пуста" : "К отправке · "+n);
         indicator.setText(hint);
         indicator.setTextColor(n==0 ? MUTED : ORANGE);
         warning.removeAllViews();
@@ -146,9 +167,12 @@ final class TeamScreen extends StoreUi {
         int last=messages==null || messages.length()==0 ? 0 : messages.optJSONObject(messages.length()-1).optInt("id");
         if (tab==1) seen=last;
         chat.setText(last>seen ? "Чат •" : "Чат");
-        String signature=tab==1 ? "chat"+last : log.toString()+cart.toString()+tab;
+        String signature=tab==1 ? "chat"+last : state.toString()+pending.toString()+cart.toString()+tab+error;
         if (previous.equals(signature) && tab!=2) return;
         previous=signature;
+        grid.setVisibility(View.GONE);
+        zoneBar.removeAllViews();
+        scroller.setVisibility(View.VISIBLE);
         content.removeAllViews();
         if (tab==1) {messages(messages);return;}
         footer.removeAllViews();
@@ -169,44 +193,96 @@ final class TeamScreen extends StoreUi {
         if (items==null || items.length()==0) {
             content.addView(text("Загружаем список товаров…",15,MUTED,false));return;
         }
+        modern=state.optInt("version")==2;
+        java.util.Set<String> zones=new java.util.LinkedHashSet<>();
+        visible.clear();
+        backlog=pending;
         for (int i=0;i<items.length();i++) {
             JSONObject item=items.optJSONObject(i);
-            String key=item.optString("id");
-            int left=TeamSales.available(item,pending);
-            JSONObject line=SaleBook.find(cart,key);
-            int count=line==null ? 0 : line.optInt("quantity");
-            LinearLayout row=row(), caption=column();
-            row.setBackground(a.shape(count>0 ? TINT : CARD,0,18));
-            pad(row,10,12);
-            if (owner) {
-                JSONObject p=SaleBook.find(a.items("products"),key);
-                if (p!=null) {row.addView(a.photo(p,58),size(58,58));gap(row,9);}
-            }
-            caption.addView(text(item.optString("name"),16,INK,true));
-            String stock=left<0 ? "Сверх резерва "+(-left) : "Осталось "+left;
-            caption.addView(text(money(item.optLong("priceKop"))+" · "+stock,14,left<=0 ? ORANGE : MUTED,false));
-            row.addView(caption,weight());
-            if (count>0) {
-                Button minus=link("−",() -> quantity(item,count-1));
-                minus.setTextSize(23);
-                row.addView(minus,size(40,44));
-                row.addView(text(String.valueOf(count),17,INK,true));
-            }
-            Button plus=button("+",true,() -> quantity(item,count+1));
-            plus.setTextSize(20);
-            plus.setEnabled(left>count);
-            pad(plus,0,0);
-            plus.setAlpha(left>count ? 1f : .4f);
-            if (left>count) tap(caption,() -> quantity(item,count+1));
-            gap(row,7);
-            row.addView(plus,size(44,44));
-            content.addView(row);
-            gap(content,8);
+            String location=item.optString("zone");
+            if (!location.isEmpty()) zones.add(location);
+            if (zone.isEmpty() || zone.equals(location)) visible.add(item);
         }
+        if (!zones.isEmpty()) {
+            android.widget.HorizontalScrollView rail=new android.widget.HorizontalScrollView(a);
+            rail.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips=row();
+            chips.addView(chip("Все",zone.isEmpty(),() -> filter("")));
+            for (String z:zones) {
+                gap(chips,6);
+                chips.addView(chip(z,z.equals(zone),() -> filter(z)));
+            }
+            rail.addView(chips);
+            zoneBar.addView(rail);
+            gap(zoneBar,7);
+        }
+        scroller.setVisibility(View.GONE);
+        grid.setVisibility(View.VISIBLE);
+        tiles.notifyDataSetChanged();
         if (cart.length()>0) {
-            try {footer.addView(button("Чек · "+money(CashRegister.total(cart)),true,this::review),size(FULL,FIT));}
-            catch (Exception ex) {toast("Проверьте сумму");}
+            try {
+                MarketOffers.Quote offer=MarketOffers.quote(cart,state);
+                footer.addView(button("Чек · "+money(offer.total)+(offer.saving>0 ? "  −"+money(offer.saving) : ""),
+                        true,this::review),size(FULL,FIT));
+            } catch (Exception ex) {toast("Проверьте сумму");}
         }
+    }
+
+    private void filter(String name) {
+        zone=name;
+        previous="";
+        render();
+        grid.setSelection(0);
+    }
+
+    private View product(JSONObject item) {
+        String key=item.optString("id");
+        int left=TeamSales.available(item,backlog);
+        JSONObject line=SaleBook.find(cart,key);
+        int count=line==null ? 0 : line.optInt("quantity");
+        LinearLayout tile=group();
+        if (count>0) tile.setBackground(a.shape(TINT,BLUE,18));
+        JSONObject p=owner ? SaleBook.find(a.items("products"),key) : null;
+        String file=p!=null ? p.optString("photoFile") :
+                item.optBoolean("photo") ? TeamPhotos.file(room,item.optInt("photoIndex")) : "";
+        View photo=a.photoView(file,158);
+        tile.addView(photo,size(FULL,118));
+        LinearLayout copy=column();
+        pad(copy,10,5);
+        TextView title=limit(text(item.optString("name"),16,INK,true),2);
+        title.setMinLines(2);
+        copy.addView(title);
+        copy.addView(text(money(item.optLong("priceKop")),16,BLUE,true));
+        copy.addView(text(left<0 ? "Сверх резерва "+(-left) : "Осталось "+left,13,left<=2 ? ORANGE : MUTED,false));
+        tile.addView(copy);
+        Runnable add=() -> quantity(item,count+1);
+        if (left>count) {tap(copy,add);tap(photo,add);}
+        if (count>0) {
+            LinearLayout controls=row();
+            controls.addView(link("−",() -> quantity(item,count-1)),weight());
+            controls.addView(text(""+count,16,INK,true));
+            Button plus=link("+",add);
+            plus.setEnabled(left>count);
+            controls.addView(plus,weight());
+            tile.addView(controls);
+        } else if (left>0) tile.addView(link("+ В чек",add));
+        else if (modern) {
+            tile.addView(link("Спросили +1",() -> ask(key,"")));
+            if (key.equals(undoProduct)) tile.addView(link("Отменить +1",() -> ask(key,undo)));
+        }
+        return tile;
+    }
+
+    private void ask(String product,String target) {
+        try {
+            JSONObject action=BoothPlan.event(product,target);
+            if (a.team.sell(room,market,action)) {
+                undoProduct=target.isEmpty() ? product : "";
+                undo=target.isEmpty() ? action.optString("request") : "";
+                toast(target.isEmpty() ? "Спрос записан" : "Отметка отменена");
+                previous="";render();
+            } else toast("Не удалось сохранить отметку");
+        } catch (Exception ex) {toast("Проверьте товар");}
     }
 
     private void quantity(JSONObject p,int n) {
@@ -229,13 +305,15 @@ final class TeamScreen extends StoreUi {
     private void review() {
         if (busy) {toast("Дождитесь ответа сервера");return;}
         try {
-            JSONArray items=a.team.read(room).getJSONObject("state").getJSONArray("items");
+            JSONObject state=a.team.read(room).getJSONObject("state");
+            JSONArray items=state.getJSONArray("items");
+            MarketOffers.Quote offer=MarketOffers.quote(cart,state);
             StringBuilder description=new StringBuilder();
             for (int i=0;i<cart.length();i++) {
                 JSONObject line=cart.getJSONObject(i);
                 JSONObject p=SaleBook.find(items,line.getString("id"));
                 description.append(p.getString("name")).append(" × ").append(line.getInt("quantity"))
-                        .append(" · ").append(money(line.getLong("priceKop")*line.getInt("quantity"))).append("\n");
+                        .append(" · ").append(money(line.getLong("priceKop")*line.getInt("quantity")-offer.discounts[i])).append("\n");
             }
             LinearLayout panel=column();
             pad(panel,20,12);
@@ -243,7 +321,8 @@ final class TeamScreen extends StoreUi {
             String[] options={CashRegister.CARD,CashRegister.CASH,CashRegister.TRANSFER};
             final String[] method={options[0]};
             LinearLayout methods=row();
-            long amount=CashRegister.total(cart);
+            long amount=offer.total;
+            if (offer.saving>0) panel.addView(text("Экономия по акции "+money(offer.saving),15,OK,true));
             panel.addView(methods);
             LinearLayout cash=column();
             EditText given=labeledField(cash,"Получено, ₽","",true);
@@ -279,7 +358,7 @@ final class TeamScreen extends StoreUi {
                     if (CashRegister.CASH.equals(method[0]) && CashRegister.change(amount,given.getText().toString())<0) {
                         toast("Недостаточно наличных");return;
                     }
-                    if (!a.team.sell(room,market,TeamSales.ticket(cart,method[0]))) {
+                    if (!a.team.sell(room,market,TeamSales.ticket(cart,method[0]).put("saving",offer.saving))) {
                         toast("Чек не записан. Проверьте остатки и место на телефоне.");return;
                     }
                     cart=new JSONArray();
@@ -324,7 +403,28 @@ final class TeamScreen extends StoreUi {
         content.addView(button("Обновить сейчас",false,() -> a.team.refresh(room,market)),size(FULL,FIT));
         gap(content,12);
         content.addView(text("Продажи записываются на телефоне. Держите приложение открытым для обмена чеками. Перед выходом проверьте очередь.",14,MUTED,false));
-        if (!owner) {
+        new Readiness(a).team(content,a.team.read(room),owner);
+        if (owner) {
+            section(content,"Скетчи","Открыть",() -> new SketchScreen(a,market,() -> {
+                a.team.refresh(room,market);render();
+            }).show());
+            new BoothScreen(a,market,null).demand(content);
+        } else {
+            JSONArray board=state.optJSONArray("board");
+            if (board!=null && board.length()>0) {
+                section(content,"Скетчи",null,null);
+                LinearLayout list=group();
+                for (int i=0;i<board.length();i++) {
+                    JSONObject job=board.optJSONObject(i);
+                    String status=job.optString("status"),title="№ "+job.optInt("number");
+                    entry(list,"edit",BLUE,title,SketchScreen.label(status),"pickup".equals(status) ?
+                            () -> confirm("Выдать скетч "+title+"?","Дождитесь подтверждения выдачи от сервера.","Выдать",() -> {
+                                try {action("give",new JSONObject().put("id",job.getString("id")),r -> toast("Выдача подтверждена"));}
+                                catch (Exception ex) {toast("Обновите очередь");}
+                            }) : null);
+                }
+                content.addView(list);
+            }
             gap(content,14);
             content.addView(button("Завершить смену",true,() -> {
                 if (!ready()) return;
@@ -405,6 +505,14 @@ final class TeamScreen extends StoreUi {
                 .setPositiveButton("Готово",null).create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
+    }
+
+    boolean sharedPickup(String key,Runnable confirmed) {
+        if (!owner || !modern) return false;
+        try {
+            action("give",new JSONObject().put("id",key),r -> confirmed.run());
+        } catch (Exception ex) { toast("Обновите очередь"); }
+        return true;
     }
 
     private void action(String endpoint,JSONObject body,Consumer<JSONObject> done) {

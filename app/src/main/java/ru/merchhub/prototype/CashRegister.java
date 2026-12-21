@@ -22,7 +22,7 @@ final class CashRegister {
 
     CashRegister(MarketReport report) {
         SimpleDateFormat clock=new SimpleDateFormat("yyyy-MM-dd HH:00",Locale.US);
-        for (JSONObject check:report.checks) {
+        for (JSONObject check:report.payments) {
             long value=check.optLong("totalKop");
             switch(check.optString("payment")) {
                 case CASH: cash=Math.addExact(cash,value);break;

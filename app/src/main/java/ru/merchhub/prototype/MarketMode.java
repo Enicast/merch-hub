@@ -264,6 +264,15 @@ final class MarketMode extends StoreUi {
         gap(summary,6);
         summary.addView(text(goods.length()+" поз.  ·  "+total+" шт.",15,MUTED,false));
         page.addView(summary);
+        if (goods.length()>0) {
+            gap(page,10);
+            LinearLayout extra=group();
+            entry(extra,"products",BLUE,"Зоны и акции","Настроить",
+                    () -> new BoothScreen(a,id,() -> go("pack")).setup());
+            entry(extra,"history",OK,"Готовность без сети","Проверить",
+                    () -> new Readiness(a).local(current()));
+            page.addView(extra);
+        }
         gap(page,14);
         LinearLayout items=group();
         page.addView(items);
@@ -399,6 +408,9 @@ final class MarketMode extends StoreUi {
         choices.add(awake ? "Разрешить гасить экран" : "Не гасить экран на маркете");
         choices.add("Сверить кассу");
         choices.add("Помощники и чат");
+        choices.add("Скетчи · "+SketchBook.orders(m).length());
+        choices.add("Зоны и акции");
+        choices.add("Готовность без сети");
         JSONObject latest=report.checks.isEmpty() ? null : report.checks.get(report.checks.size()-1);
         if (latest!=null) choices.add("Отменить последний чек № "+latest.optInt("number")+" · "+a.money(latest.optLong("totalKop")/100d));
         new MerchDialog.Builder(a).setTitle(m.optString("name")).setItems(choices.toArray(new String[0]),(dialog,index) -> {
@@ -407,6 +419,9 @@ final class MarketMode extends StoreUi {
                 go(screen);
             } else if (index==1) go("cash");
             else if (index==2) invite(m);
+            else if (index==3) new SketchScreen(a,id,() -> go(screen)).show();
+            else if (index==4) new BoothScreen(a,id,() -> go(screen)).setup();
+            else if (index==5) new Readiness(a).local(current());
             else refund(latest,null);
         }).setNegativeButton("Назад",null).show();
     }
@@ -512,6 +527,7 @@ final class MarketMode extends StoreUi {
         bar.setProgress(taken==0 ? 0 : (int)(1000d*sold/taken));
         totals.addView(bar,size(FULL,12));
         page.addView(totals);
+        new BoothScreen(a,id,null).demand(page);
         gap(page,12);
         page.addView(button("Завершить маркет",true,() -> {
             if (sale.hasItems()) {toast("Сначала завершите или очистите открытый чек");return;}
@@ -544,6 +560,9 @@ final class MarketMode extends StoreUi {
         page.addView(switcher);
         gap(page,12);
         page.addView(summary(r));
+        if (SketchBook.orders(current()).length()>0)
+            page.addView(link("Скетчи · получено "+a.money(r.sketchKop/100d),
+                    () -> new SketchScreen(a,id,() -> go(screen)).show()));
         gap(page,12);
         if (r.checks.isEmpty()) {
             page.addView(text("Здесь появятся оплаченные чеки",16,MUTED,false));
@@ -616,9 +635,11 @@ final class MarketMode extends StoreUi {
             gap(row,10);
             label.addView(text(line.optString("name"),15,INK,true));
             label.addView(text(line.optInt("quantity")+" × "+a.money(price/100d),14,MUTED,false));
+            if (line.optLong("discountKop")>0)
+                label.addView(text("Акция −"+a.money(line.optLong("discountKop")/100d),13,OK,true));
             if (discount>0) label.addView(text("Скидка "+a.money(discount/100d)+" за шт.",13,OK,false));
             row.addView(label,weight());
-            row.addView(text(a.money(price*line.optInt("quantity")/100d),15,INK,true));
+            row.addView(text(a.money(MarketOffers.paid(line)/100d),15,INK,true));
             panel.addView(row);
         }
     }
