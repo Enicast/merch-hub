@@ -132,6 +132,7 @@ final class SaleScreen extends StoreUi {
         private final TransferUi transfer=new TransferUi(a);
         private final Transfer recipient=event && !replacing ? transfer.active() : null;
         private final LinearLayout content=column(), list=column(), methods=row(), cash=column();
+        private final LinearLayout bills=row();
         private final Dialog dialog=sheet(content);
         private final ArrayList<SaleControls.Item> items=new ArrayList<>();
         private final Button confirm=button(replacing ? "Сохранить исправление" : "Записать продажу",true,this::submit);
@@ -254,11 +255,10 @@ final class SaleScreen extends StoreUi {
                     }));
             cash.addView(receivedRow);
             gap(cash,6);
-            LinearLayout bills=row();
             for (String value:new String[]{"500","1000","2000","5000"}) {
                 if (bills.getChildCount()>0) gap(bills,6);
                 Button bill=link(value,() -> {received=value;calculate();});
-                bill.setBackground(a.shape(TINT,0,13));
+                bill.setTag(SaleBook.kopecks(value));
                 bill.setContentDescription("Получено "+value+" ₽");
                 bills.addView(bill,weight());
             }
@@ -320,7 +320,7 @@ final class SaleScreen extends StoreUi {
             saving.setVisibility(View.GONE);
             problem.setVisibility(View.GONE);
             change.setText("");
-            if (isCash) paid.setText(received.isEmpty() ? "Указать полученную сумму" : a.getString(R.string.sale_received,received));
+
             boolean canPay=false, canPark=false;
             try {
                 MarketOffers.Quote offer=MarketOffers.quote(cart,SaleBook.find(a.items("markets"),marketId));
@@ -332,6 +332,18 @@ final class SaleScreen extends StoreUi {
                 }
                 long delta=isCash ? CashRegister.change(offer.total,received) : 0;
                 if (isCash) {
+                    long tendered=offer.total+delta;
+                    paid.setText(received.isEmpty() ? "Указать полученную сумму" :
+                            a.getString(R.string.sale_received,a.money(tendered/100d)));
+                    for (int i=0;i<bills.getChildCount();i++) {
+                        View v=bills.getChildAt(i);
+                        if (!(v instanceof Button)) continue;
+                        Button b=(Button)v;
+                        boolean selected=!received.isEmpty() && (Long)b.getTag()==tendered;
+                        b.setSelected(selected);
+                        b.setTextColor(selected ? ON_ACCENT : BLUE);
+                        b.setBackground(a.shape(selected ? BLUE : TINT,0,13));
+                    }
                     change.setTextColor(delta<0 ? ORANGE : OK);
                     change.setText(delta==0 ? "Без сдачи" :
                             a.getString(delta>0 ? R.string.sale_change : R.string.sale_shortfall,a.money(Math.abs(delta)/100d)));

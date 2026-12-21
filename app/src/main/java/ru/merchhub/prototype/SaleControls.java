@@ -68,7 +68,9 @@ final class SaleControls extends StoreUi {
             tile.setBackground(a.shape(chosen ? TINT : CARD,chosen ? BLUE : 0,17));
             tile.addView(glyph(icons[i],color),size(24,24));
             gap(tile,5);
-            tile.addView(text(label,compact ? 12 : 14,color,true));
+            TextView caption=text(label,compact ? 12 : 14,color,true);
+            caption.setGravity(Gravity.CENTER);
+            tile.addView(caption,size(FULL,FIT));
             tap(tile,() -> onSelect.accept(index));
             if (i>0) gap(bar,8);
             bar.addView(tile,weight());

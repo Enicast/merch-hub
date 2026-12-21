@@ -232,7 +232,8 @@ tap("Получено 2000 ₽")
 assert locate("Записать продажу").get("enabled")=="false"
 tap("Получено 5000 ₽")
 page=screen()
-assert find(page,"Сдача") is not None
+assert "".join(find(page,"Сдача").get("text").split())=="Сдача2723₽"
+assert find(page,"Получено 5000 ₽").get("selected")=="true"
 assert find(page,"Записать продажу").get("enabled")=="true"
 shot("form-cash")
 tap("Карта")
