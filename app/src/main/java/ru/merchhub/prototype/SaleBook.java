@@ -23,7 +23,7 @@ final class SaleBook {
     }
 
     static boolean available(JSONObject product) {
-        return product != null && product.optInt("stock")>0 &&
+        return product != null && !Archive.hidden(product) && product.optInt("stock")>0 &&
                 !"Снято".equals(product.optString("status"));
     }
 

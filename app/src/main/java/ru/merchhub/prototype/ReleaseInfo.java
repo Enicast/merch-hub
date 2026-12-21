@@ -19,11 +19,15 @@ final class ReleaseInfo {
     final int code;
     final String version;
     final String url;
+    final long size;
+    final String digest;
 
-    private ReleaseInfo(int code, String tag, String url) {
+    private ReleaseInfo(int code, String tag, String url, JSONObject asset) {
         this.code = code;
         this.version = tag.substring(1);
         this.url = url;
+        size = asset.optLong("size");
+        digest = asset.optString("digest","");
     }
 
     boolean newerThan(int installed) {
@@ -51,7 +55,7 @@ final class ReleaseInfo {
                     || result != null) {
                 throw new IOException("Invalid release asset");
             }
-            result = new ReleaseInfo((int) code, tag, expected);
+            result = new ReleaseInfo((int) code, tag, expected, asset);
         }
         if (result == null) throw new IOException("No APK uploaded");
         return result;

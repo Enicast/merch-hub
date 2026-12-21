@@ -26,7 +26,7 @@ import java.util.Date;
 import java.util.Locale;
 
 final class TodayScreen extends StoreUi {
-    private static final String[] MODES = {"В дни маркетов","Всегда","Не показывать"};
+    static final String[] MODES = {"В дни маркетов","Всегда","Не показывать"};
     private final SharedPreferences preferences;
 
     TodayScreen(MainActivity activity) {
@@ -34,9 +34,9 @@ final class TodayScreen extends StoreUi {
         preferences = a.getSharedPreferences("appearance",0);
     }
 
-    private int mode() { return Math.max(0,Math.min(2,preferences.getInt("chart",0))); }
+    int mode() { return Math.max(0,Math.min(2,preferences.getInt("chart",0))); }
 
-    private void chooseChart(String page) {
+    void chooseChart(String page) {
         new AlertDialog.Builder(a).setTitle("График на главной")
                 .setSingleChoiceItems(MODES,mode(),(dialog,index) -> {
                     preferences.edit().putInt("chart",index).apply();
@@ -45,7 +45,7 @@ final class TodayScreen extends StoreUi {
                 }).setNegativeButton("Отмена",null).show();
     }
 
-    private void rename(String page) {
+    void rename(String page) {
         EditText name = new EditText(a);
         name.setSingleLine(true);
         name.setText(a.shopName());
@@ -53,7 +53,7 @@ final class TodayScreen extends StoreUi {
         LinearLayout form = column();
         pad(form,22,12);
         form.addView(name);
-        new AlertDialog.Builder(a).setTitle("Название магазина").setView(form)
+        new AlertDialog.Builder(a).setTitle("Название").setView(form)
                 .setPositiveButton("Сохранить",(d,i) -> {
                     String value = name.getText().toString().trim();
                     if (value.isEmpty()) {toast("Название осталось прежним");return;}
@@ -72,15 +72,11 @@ final class TodayScreen extends StoreUi {
         tap(store,() -> rename(page));
         store.setContentDescription(a.shopName()+". Изменить название");
         bar.addView(store,weight());
-        bar.addView(circle("updates","Проверить обновления",false,a::checkUpdates));
         gap(bar,8);
-        TextView avatar = text(a.shopName().substring(0,a.shopName().offsetByCodePoints(0,1))
-                .toUpperCase(new Locale("ru")),18,BLUE,true);
-        avatar.setBackground(a.shape(TINT,0,24));
-        avatar.setGravity(Gravity.CENTER);
-        avatar.setContentDescription("Настройки магазина");
-        tap(avatar,() -> a.showPage("more"));
-        bar.addView(avatar,size(46,46));
+        View avatar = new AccountScreen(a).avatar(48);
+        avatar.setContentDescription("Мой аккаунт");
+        tap(avatar,a::openAccount);
+        bar.addView(avatar,size(48,48));
         return bar;
     }
 
@@ -96,7 +92,7 @@ final class TodayScreen extends StoreUi {
         SaleBook.Summary summary = SaleBook.summary(a.items("receipts"),a.items("markets"),today);
         if (mode()==1 || (mode()==0 && summary.market)) revenue(page,summary);
         gap(page,16);
-        JSONArray sessions=a.items("markets");
+        JSONArray sessions=a.visible("markets");
         boolean trading=false;
         for (int i=0;i<sessions.length();i++) {
             JSONObject m=sessions.optJSONObject(i);
@@ -134,7 +130,7 @@ final class TodayScreen extends StoreUi {
         lowStock(page);
         section(page,"Ближайшие маркеты","Все",() -> a.selectTab("markets"));
         ArrayList<JSONObject> upcoming = new ArrayList<>();
-        JSONArray markets = a.items("markets");
+        JSONArray markets = a.visible("markets");
         for (int i=0;i<markets.length();i++) {
             JSONObject m = markets.optJSONObject(i);
             if (m!=null && m.optString("date").compareTo(today)>=0) upcoming.add(m);
@@ -173,7 +169,7 @@ final class TodayScreen extends StoreUi {
     }
 
     private void lowStock(LinearLayout page) {
-        JSONArray items = a.items("products");
+        JSONArray items = a.visible("products");
         ArrayList<JSONObject> low = new ArrayList<>();
         for (int i=0;i<items.length();i++) {
             JSONObject item = items.optJSONObject(i);
@@ -223,7 +219,7 @@ final class TodayScreen extends StoreUi {
 
     private ArrayList<Task> tasks(String now) {
         ArrayList<Task> tasks = new ArrayList<>();
-        JSONArray markets = a.items("markets");
+        JSONArray markets = a.visible("markets");
         for (int i=0;i<markets.length();i++) {
             JSONObject m = markets.optJSONObject(i);
             if (m==null) continue;
@@ -249,7 +245,7 @@ final class TodayScreen extends StoreUi {
                             .setNegativeButton("Отмена",null).show()));
             }
         }
-        JSONArray shelves = a.items("shelves");
+        JSONArray shelves = a.visible("shelves");
         for (int i=0;i<shelves.length();i++) {
             JSONObject sh = shelves.optJSONObject(i);
             if (sh==null) continue;
@@ -257,12 +253,12 @@ final class TodayScreen extends StoreUi {
             if (payments==null) continue;
             for (int j=0;j<payments.length();j++) {
                 JSONObject p = payments.optJSONObject(j);
-                if (p==null || p.optBoolean("paid")) continue;
+                if (p==null || Archive.hidden(p) || p.optBoolean("paid")) continue;
                 tasks.add(new Task("pay",0xffdb6409,"Оплатить полку",sh.optString("name")
                         +" · "+a.money(p.optDouble("amount",0)),p.optString("date"),() -> a.shelf(sh)));
             }
         }
-        JSONArray orders = a.items("orders");
+        JSONArray orders = a.visible("orders");
         for (int i=0;i<orders.length();i++) {
             JSONObject o = orders.optJSONObject(i);
             if (o!=null && !"Завершён".equals(o.optString("status")))
@@ -293,12 +289,11 @@ final class TodayScreen extends StoreUi {
                 () -> a.showPage("production"));
         entry(features,"history",BLUE,"История продаж","Все записанные чеки",() -> a.sales().history(null));
         entry(features,"products",OK,"Теги каталога","Создать, изменить или удалить",() -> a.manageTags(() -> {}));
+        entry(features,"box",MUTED,"Архив","Восстановить или удалить записи",() -> a.showPage("archive"));
         page.addView(features);
-        section(page,"Настройки","",null);
-        LinearLayout settings = group();
-        entry(settings,"store",BLUE,"Название магазина",a.shopName(),() -> rename("more"));
-        entry(settings,"pay",OK,"График на главной",MODES[mode()],() -> chooseChart("more"));
-        entry(settings,"updates",MUTED,"Проверить обновления","Мерч-хаб · "+BuildConfig.VERSION_NAME,a::checkUpdates);
+        gap(page,14);
+        LinearLayout settings=group();
+        entry(settings,"production",BLUE,"Настройки","Оформление, название и обновления",() -> a.showPage("settings"));
         page.addView(settings);
         return scroll(page);
     }
@@ -315,7 +310,7 @@ final class TodayScreen extends StoreUi {
         }
         @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
             if (h<=0) return;
-            fade = new LinearGradient(0,0,0,h,0x510665ed,0x000665ed,Shader.TileMode.CLAMP);
+            fade = new LinearGradient(0,0,0,h,(BLUE & 0x00ffffff) | 0x51000000,BLUE & 0x00ffffff,Shader.TileMode.CLAMP);
             line.reset();
             float y=h-8;
             line.moveTo(6,y);

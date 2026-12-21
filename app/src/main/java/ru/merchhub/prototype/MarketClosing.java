@@ -101,7 +101,7 @@ final class MarketClosing extends StoreUi {
             }
             summary.setText("К возврату "+total+" шт. · "+(differences==0 ? "всё сходится" : "расхождений "+differences));
             summary.setTextColor(differences==0 ? OK : ORANGE);
-            summary.setBackground(a.shape(differences==0 ? 0xffe0f6e8 : 0xffffeadb,0,14));
+            summary.setBackground(a.shape(TINT,0,14));
             note.setVisibility(differences==0 ? View.GONE : View.VISIBLE);
         };
         for (int i=0;i<goods.length();i++) {
@@ -135,8 +135,8 @@ final class MarketClosing extends StoreUi {
                 detail.setTextColor(n==expected ? MUTED : ORANGE);
                 update.run();
             };
-            tap(minus,() -> set.accept(counts.get(key)-1));
-            tap(plus,() -> set.accept(counts.get(key)+1));
+            RepeatPress.bind(minus,() -> set.accept(counts.get(key)-1));
+            RepeatPress.bind(plus,() -> set.accept(counts.get(key)+1));
             tap(value,() -> {
                 LinearLayout form=column();
                 pad(form,20,10);

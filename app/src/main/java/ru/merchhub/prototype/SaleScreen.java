@@ -100,7 +100,7 @@ final class SaleScreen extends StoreUi {
             } catch (JSONException | ArithmeticException e) {toast("Проверьте цену товара");return;}
         }
         if (!hasItems()) {
-            if (a.items("products").length()==0) toast("Сначала добавьте товары");
+            if (a.visible("products").length()==0) toast("Сначала добавьте товары");
             else toast("Нажмите + у товара, чтобы добавить его в чек");
             if (marketId.isEmpty()) a.selectTab("products");
             return;
@@ -229,17 +229,25 @@ final class SaleScreen extends StoreUi {
                     control.addView(price,weight());
                     control.addView(text("₽ / шт.",13,MUTED,false));
                     gap(control,8);
-                    int n = line.optInt("quantity");
-                    Button minus = link("−",() -> change(line,-1,this));
-                    Button plus = link("+",() -> change(line,1,this));
-                    minus.setEnabled(n>1);
-                    plus.setEnabled(n<available(p));
-                    if (n>available(p)) caption.addView(text("Проверьте остаток",13,ORANGE,true));
+                    Button minus=link("−",null), plus=link("+",null);
+                    TextView quantity=text("",16,INK,true);
+                    int left=available(p);
+                    Runnable refresh=() -> {
+                        int n=line.optInt("quantity");
+                        quantity.setText(String.valueOf(n));
+                        minus.setEnabled(n>1);
+                        plus.setEnabled(n<left);
+                        calculate.run();
+                    };
+                    RepeatPress.bind(minus,() -> change(line,-1,refresh));
+                    RepeatPress.bind(plus,() -> change(line,1,refresh));
+                    refresh.run();
+                    if (line.optInt("quantity")>left) caption.addView(text("Проверьте остаток",13,ORANGE,true));
                     minus.setContentDescription("Уменьшить количество · "+p.optString("name"));
                     plus.setContentDescription("Увеличить количество · "+p.optString("name"));
                     minus.setTextSize(22); plus.setTextSize(22);
                     control.addView(minus,size(44,44));
-                    control.addView(text(String.valueOf(n),16,INK,true));
+                    control.addView(quantity);
                     control.addView(plus,size(44,44));
                     block.addView(control);
                     lines.addView(block);
@@ -309,7 +317,7 @@ final class SaleScreen extends StoreUi {
         SimpleDateFormat date = new SimpleDateFormat("d MMM yyyy · HH:mm",new Locale("ru"));
         for (int i=receipts.length()-1;i>=0;i--) {
             JSONObject receipt = receipts.optJSONObject(i);
-            if (receipt==null || receipt.optBoolean("void") || (market!=null && !market.optString("id").equals(receipt.optString("marketId")))) continue;
+            if (receipt==null || Archive.hidden(receipt) || receipt.optBoolean("void") || (market!=null && !market.optString("id").equals(receipt.optString("marketId")))) continue;
             if (day!=null && !day.equals(receipt.optString("date"))) continue;
             JSONArray lines = receipt.optJSONArray("lines");
             if (lines==null) continue;
@@ -326,7 +334,12 @@ final class SaleScreen extends StoreUi {
             if (panel.getChildCount()==0) continue;
             JSONObject venue = SaleBook.find(a.items("markets"),receipt.optString("marketId"));
             if (venue!=null) metric(panel,"Маркет",venue.optString("name"),INK);
+            else if (receipt.has("venue")) metric(panel,"Маркет",receipt.optString("venue"),INK);
             metric(panel,date.format(new Date(receipt.optLong("time"))),a.money(sum),BLUE);
+            if (venue==null) panel.addView(a.archive.remove("receipts",receipt,() -> {
+                dialog.dismiss();
+                a.showPage("more");
+            }),size(FULL,FIT));
             list.addView(panel);
             gap(list,10);
         }

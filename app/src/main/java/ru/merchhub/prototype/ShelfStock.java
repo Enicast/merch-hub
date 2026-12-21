@@ -126,11 +126,22 @@ final class ShelfStock {
         }
         long total=sum(items);
         JSONObject s=old==null ? new JSONObject().put("id",id).put("shelfId",shelfId)
-                .put("number",supplies.length()+1).put("createdAt",now) : old;
+                .put("number",Math.addExact(Math.max(data.optInt("supplyNumber"),supplies.length()),1)).put("createdAt",now) : old;
         s.put("state",reserve ? RESERVED : DRAFT).put("lines",items).put("totalKop",total).put("updatedAt",now);
         if (reserve) sh.put("prices",shelfPrices).put("usual",usual);
-        if (old==null) supplies.put(s);
+        if (old==null) {supplies.put(s);data.put("supplyNumber",s.getInt("number"));}
         data.put("supplies",supplies);
+    }
+
+    static JSONObject firstDue(JSONObject sh) {
+        JSONArray rows=Archive.visible(ShelfStock.array(sh,"payments"));
+        JSONObject first=null;
+        for (int i=0;i<rows.length();i++) {
+            JSONObject p=rows.optJSONObject(i);
+            if (p==null || p.optBoolean("paid")) continue;
+            if (first==null || p.optString("date").compareTo(first.optString("date"))<0) first=p;
+        }
+        return first;
     }
 
     static void pack(JSONObject s,String productId,boolean checked) throws JSONException {

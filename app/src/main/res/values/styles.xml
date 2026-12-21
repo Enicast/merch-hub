@@ -10,4 +10,15 @@
     <style name="MerchDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">#0666ED</item>
     </style>
+    <style name="MerchDark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101216</item>
+        <item name="android:colorAccent">#86B7FF</item>
+        <item name="android:colorControlActivated">#86B7FF</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:alertDialogTheme">@style/MerchDarkDialog</item>
+    </style>
+    <style name="MerchDarkDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#86B7FF</item>
+    </style>
 </resources>

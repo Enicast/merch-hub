@@ -47,12 +47,13 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     private static final String STORE = "merch_hub_native_v1";
     private static final int EXPORT_REQUEST = 201, PHOTO_REQUEST = 202;
-    private static final int GREEN = BLUE, ACCENT = ORANGE;
+    private String accountOrigin = "home";
     private StoreUi ui;
     private CatalogScreen catalog;
     private ProductPhotos photos;
     private SaleScreen sale;
     MarketMode market;
+    ArchiveScreen archive;
     ShelvesScreen shelves;
     SupplyScreen supply;
     private boolean exportExcel;
@@ -62,16 +63,18 @@ public class MainActivity extends Activity {
     private boolean dataReadable = true;
     private JSONObject data;
     private ProductTags tags;
-    private UpdateChecker updates;
     private LinearLayout root, body, navigation;
     private String current = "home", pendingExport;
     private java.util.function.Consumer<String> photoResult;
 
     @Override public void onCreate(Bundle bundle) {
+        boolean dark = Themes.apply(this);
         super.onCreate(bundle);
         getWindow().setStatusBarColor(PAPER);
         getWindow().setNavigationBarColor(PAPER);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | (android.os.Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
+        if (bundle != null) accountOrigin = bundle.getString("accountOrigin","home");
         if (bundle != null) { pendingExport=bundle.getString("pendingExport"); current=bundle.getString("current", "home"); }
         try {
             String saved=getSharedPreferences(STORE, MODE_PRIVATE).getString("data", null);
@@ -94,9 +97,9 @@ public class MainActivity extends Activity {
         }
         ui = new StoreUi(this);
         photos = new ProductPhotos(this);
-        updates = new UpdateChecker(this);
         catalog = new CatalogScreen(this, bundle);
         sale = new SaleScreen(this, bundle);
+        archive=new ArchiveScreen(this);
         market = new MarketMode(this,bundle);
         shelves = new ShelvesScreen(this,bundle);
         supply = new SupplyScreen(this,bundle);
@@ -120,9 +123,21 @@ public class MainActivity extends Activity {
         root.addView(navigation,navParams);
         setContentView(root);showPage(current);
     }
-    @Override protected void onStart() {
-        super.onStart();
-        updates.check(false);
+    @Override protected void onResume() {
+        super.onResume();
+        UpdateChecker.resume(this);
+    }
+    @Override protected void onPause() {
+        UpdateChecker.pause(this);
+        super.onPause();
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) UpdateChecker.proceed();
+    }
+    boolean canInstallNow() {
+        return !isFinishing() && !isDestroyed() && hasWindowFocus()
+                && ("home".equals(current) || "settings".equals(current));
     }
 
     int dp(float v){return (int)(getResources().getDisplayMetrics().density*v+0.5f);}
@@ -246,7 +261,7 @@ public class MainActivity extends Activity {
         return v;}
     GradientDrawable shape(int color,int border,int radius){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(radius));if(border!=0)b.setStroke(dp(1),border);return b;}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
-    Button btn(String label, boolean primary){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(14);b.setTextColor(primary?Color.WHITE:INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setBackground(shape(primary?BLUE:CARD,primary?0:LINE,16));b.setStateListAnimator(null);b.setElevation(0);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(14),dp(6),dp(14),dp(6));return b;}
+    Button btn(String label, boolean primary){Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(14);b.setTextColor(primary?ON_ACCENT:INK);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setBackground(shape(primary?BLUE:CARD,primary?0:LINE,16));b.setStateListAnimator(null);b.setElevation(0);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setPadding(dp(14),dp(6),dp(14),dp(6));return b;}
     private void space(LinearLayout l,int h){View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(h)));}
     private String s(JSONObject o,String k){return o.optString(k,"");}
     String money(double value){java.text.NumberFormat f=java.text.NumberFormat.getNumberInstance(new Locale("ru","RU"));f.setMinimumFractionDigits(0);f.setMaximumFractionDigits(2);return f.format(value)+" ₽";}
@@ -259,11 +274,11 @@ public class MainActivity extends Activity {
         JSONObject d=obj();
         try {
             d.put("products",arr(
-                obj("id","p1","name","Кот в листьях","shelfName","Стикер «Кот в листьях»","cost",45,"price",99,"stock",24,"status","В наличии","producer","Самостоятельно","photoFile","demo:0"),
-                obj("id","p2","name","Веточка","shelfName","Значок «Веточка»","cost",120,"price",299,"stock",2,"status","В наличии","producer","Типография","photoFile","demo:1"),
-                obj("id","p3","name","Закат","shelfName","Открытка «Закат»","cost",35,"price",150,"stock",12,"status","В наличии","producer","Коллект","photoFile","demo:4"),
-                obj("id","p4","name","Лес","shelfName","Кружка «Лес»","cost",350,"price",799,"stock",3,"status","В наличии","producer","Типография","photoFile","demo:2"),
-                obj("id","p5","name","Ветви","shelfName","Шопер «Ветви»","cost",340,"price",1190,"stock",4,"status","В наличии","producer","Самостоятельно","photoFile","demo:3")));
+                obj("id","p1","name","Кот в листьях","shelfName","Стикер «Кот в листьях»","cost",45,"price",99,"stock",24,"status","В наличии","photoFile","demo:0"),
+                obj("id","p2","name","Веточка","shelfName","Значок «Веточка»","cost",120,"price",299,"stock",2,"status","В наличии","photoFile","demo:1"),
+                obj("id","p3","name","Закат","shelfName","Открытка «Закат»","cost",35,"price",150,"stock",12,"status","В наличии","photoFile","demo:4"),
+                obj("id","p4","name","Лес","shelfName","Кружка «Лес»","cost",350,"price",799,"stock",3,"status","В наличии","photoFile","demo:2"),
+                obj("id","p5","name","Ветви","shelfName","Шопер «Ветви»","cost",340,"price",1190,"stock",4,"status","В наличии","photoFile","demo:3")));
             d.put("shelves",arr(obj("id","s1","name","Кофе и мерч","city","Москва","contact","","commission",15,"columns","Название,Количество,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p1","p2"),"payments",arr()),obj("id","s2","name","Арт-лавка","city","Санкт-Петербург","contact","","commission",20,"columns","Товар,Штук,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p3"),"payments",arr())));
             d.put("markets",arr(obj("id","m1","name","Городской маркет","city","Москва","date",dateAfter(25),"deadline",dateAfter(14),"reminder",7,"submitted",false,"accepted",false,"paid",false,"revenue",0,"salesDone",false)));
             d.put("suppliers",arr(obj("id","t1","name","ПринтЛес","what","Открытки, стикеры","contact","","vk","")));
@@ -272,6 +287,8 @@ public class MainActivity extends Activity {
         }catch(JSONException ignored){}return d;
     }
     public JSONArray items(String key){JSONArray a=data.optJSONArray(key);if(a==null){a=new JSONArray();try{data.put(key,a);}catch(JSONException ignored){}}return a;}
+    JSONArray visible(String key) {return Archive.visible(items(key));}
+
     private boolean writable() {
         if (dataReadable) return true;
         Toast.makeText(this,"Сохранение отключено из-за ошибки чтения данных",Toast.LENGTH_LONG).show();
@@ -341,7 +358,7 @@ public class MainActivity extends Activity {
     SaleScreen sales() { return sale; }
     String shopName() { return getSharedPreferences(STORE, MODE_PRIVATE).getString("shop", "Мерч-хаб"); }
     void nameShop(String name) { getSharedPreferences(STORE, MODE_PRIVATE).edit().putString("shop", name).apply(); }
-    void checkUpdates() { updates.check(true); }
+    void checkUpdates() { UpdateChecker.check(this,true); }
     boolean low(JSONObject p) {
         return !"Снято".equals(p.optString("status")) && free(p) <= data.optInt("lowThreshold",5);
     }
@@ -373,6 +390,10 @@ public class MainActivity extends Activity {
         MarketsScreen.select(m);
         showPage("markets");
     }
+    void openAccount() {
+        accountOrigin = current;
+        showPage("account");
+    }
     public void showPage(String key) {
         current = key;
         body.removeAllViews();
@@ -386,12 +407,16 @@ public class MainActivity extends Activity {
             case "shelf": page = shelves.detail(selectedShelf); break;
             case "session": page = market.create(); break;
             case "markets": page = MarketsScreen.create(this); break;
+            case "archive": page=archive.create(); break;
+            case "account": page=new AccountScreen(this).create(); break;
+            case "settings": page=new SettingsScreen(this).create(); break;
             case "more": page = new TodayScreen(this).more(); break;
             case "production": page = ProductionScreen.create(this); break;
             default: current="home"; page = new TodayScreen(this).home();
         }
         body.addView(page,new LinearLayout.LayoutParams(-1,-1));
-        boolean detail = current.equals("supply") || current.equals("session") || current.equals("product") || current.equals("shelf");
+        boolean detail = current.equals("account") || current.equals("archive") || current.equals("settings") || current.equals("supply") || current.equals("session") || current.equals("product") || current.equals("shelf");
+        if ("home".equals(current) || "settings".equals(current)) body.post(UpdateChecker::proceed);
         navigation.setVisibility(detail ? View.GONE : View.VISIBLE);
         if (detail) return;
         String[] keys = {"home","products","shelves","markets","more"};
@@ -399,7 +424,7 @@ public class MainActivity extends Activity {
         for (int i=0; i<keys.length; i++) {
             String dest = keys[i];
             boolean selected = current.equals(dest) || (current.equals("production") && dest.equals("more"));
-            int color = selected ? BLUE : 0xff404550;
+            int color = selected ? BLUE : MUTED;
             LinearLayout n = column();
             n.setGravity(Gravity.CENTER);
             n.setMinimumHeight(dp(56));
@@ -424,7 +449,7 @@ public class MainActivity extends Activity {
         b.setMinimumWidth(0);
         b.setTextSize(14);
         b.setPadding(dp(13), dp(6), dp(13), dp(6));
-        b.setBackground(shape(selected ? GREEN : CARD, selected ? 0 : LINE, 22));
+        b.setBackground(shape(selected ? BLUE : CARD, selected ? 0 : LINE, 22));
         b.setSelected(selected);
         return b;
     }
@@ -498,7 +523,7 @@ public class MainActivity extends Activity {
                     rename.setOnClickListener(v -> tagNameDialog(tags, id, result -> changed()));
                     row.addView(rename, new LinearLayout.LayoutParams(0, -2, 1));
                     Button delete = btn("Удалить", false);
-                    delete.setTextColor(ACCENT);
+                    delete.setTextColor(ORANGE);
                     delete.setContentDescription("Удалить тег «" + name + "»");
                     delete.setOnClickListener(v -> new AlertDialog.Builder(MainActivity.this)
                             .setTitle("Удалить тег «" + name + "»?")
@@ -530,25 +555,28 @@ public class MainActivity extends Activity {
 
     private void productTagPicker(LinearLayout form, ProductTags draft, Set<String> selected) {
         space(form, 14);
-        form.addView(text("Теги", 14, INK, true));
-        form.addView(text("Можно выбрать несколько или оставить без тегов.", 13, MUTED, false));
+        TextView tagCount=text("",15,INK,true);
+        form.addView(tagCount);
+        form.addView(text("Нажмите тег, чтобы отметить его или убрать. Можно выбрать несколько.",13,MUTED,false));
         space(form, 8);
         TagFlow choices = new TagFlow(this);
         form.addView(choices, new LinearLayout.LayoutParams(-1, -2));
         Runnable refresh = new Runnable() {
             @Override public void run() {
+                tagCount.setText(selected.isEmpty() ? "Теги товара" : "Теги товара · выбрано "+selected.size());
                 choices.removeAllViews();
                 for (String id : draft.ids()) {
                     boolean checked = selected.contains(id);
                     Button chip = tagButton((checked ? "✓ " : "") + draft.name(id), checked);
+                    chip.setSelected(checked);
                     chip.setOnClickListener(v -> {
                         if (!selected.add(id)) selected.remove(id);
                         run();
                     });
                     choices.addView(chip);
                 }
-                Button add = tagButton("+ Новый тег", false);
-                add.setTextColor(GREEN);
+                Button add = tagButton("+ Создать и добавить", false);
+                add.setTextColor(BLUE);
                 add.setOnClickListener(v -> tagNameDialog(draft, null, id -> {
                     selected.add(id);
                     run();
@@ -559,13 +587,31 @@ public class MainActivity extends Activity {
         refresh.run();
     }
 
+    void editProductTags(JSONObject p) {
+        ProductTags draft=tags.copy();
+        Set<String> selected=draft.selection(p);
+        LinearLayout form=page();
+        productTagPicker(form,draft,selected);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(p.optString("name"))
+                .setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
+            ProductTags previous=tags;
+            tags=draft;
+            if (editStore(next -> draft.assign(SaleBook.find(next.getJSONArray("products"),p.getString("id")),selected))) {
+                dialog.dismiss();
+                showPage("product");
+            } else tags=previous;
+        }));
+        dialog.show();
+    }
+
     void showProductTags(LinearLayout card, JSONObject product) {
         Set<String> assigned = tags.selection(product);
         if (assigned.isEmpty()) return;
         space(card, 10);
         TagFlow group = new TagFlow(this);
         for (String id : assigned) {
-            TextView label = text(tags.name(id), 13, GREEN, true);
+            TextView label = text(tags.name(id), 13, BLUE, true);
             label.setPadding(dp(10), dp(5), dp(10), dp(5));
             label.setBackground(shape(TINT, 0, 12));
             group.addView(label);
@@ -577,10 +623,11 @@ public class MainActivity extends Activity {
     private EditText input(LinearLayout form,String label,String value,boolean numeric,boolean integer){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);e.setTextColor(INK);e.setTextSize(16);if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(integer?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL));form.addView(e);return e;}
     private Spinner pick(LinearLayout form,String label,String[] options,String value){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);Spinner e=new Spinner(this);e.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));for(int i=0;i<options.length;i++)if(options[i].equals(value))e.setSelection(i);form.addView(e);return e;}
     void productDialog(JSONObject existing, Runnable onSave){
-        JSONObject x=existing==null?obj("id",id(),"status","В наличии","producer","Самостоятельно","cost",0,"price",0,"stock",0):existing;
+        JSONObject x=existing==null?obj("id",id(),"status","В наличии","cost",0,"price",0,"stock",0):existing;
         LinearLayout form=page(); final String initialPhoto=x.optString("photoFile","");final String[] chosenPhoto={initialPhoto};final boolean[] saved={false};
         LinearLayout photoArea=column();photoArea.setGravity(Gravity.CENTER);photoArea.setBackground(shape(TINT,0,16));photoArea.setPadding(dp(10),dp(10),dp(10),dp(10));form.addView(photoArea);
         Runnable refreshPhoto=()->{photoArea.removeAllViews();photoArea.addView(photoView(chosenPhoto[0],140),new LinearLayout.LayoutParams(dp(140),dp(140)));};refreshPhoto.run();
+        form.addView(text(ProductPhotos.HINT,13,MUTED,false));
         LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER);Button choose=btn("Выбрать фото",false),remove=btn("Убрать",false);
         actions.addView(choose,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(48),1);rp.leftMargin=dp(8);actions.addView(remove,rp);space(form,8);form.addView(actions);
         choose.setOnClickListener(v->{photoResult=filename->{if(!chosenPhoto[0].equals(initialPhoto)){File old=productPhotoFile(chosenPhoto[0]);if(old!=null)old.delete();}chosenPhoto[0]=filename;refreshPhoto.run();};try{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,PHOTO_REQUEST);}catch(Exception e){photoResult=null;Toast.makeText(this,"Не удалось открыть выбор фотографии",Toast.LENGTH_LONG).show();}});
@@ -590,7 +637,7 @@ public class MainActivity extends Activity {
         Set<String> selected = draft.selection(x);
         productTagPicker(form, draft, selected);
         EditText cost=input(form,"Себестоимость, ₽",x.optString("cost","0"),true,false),price=input(form,"Цена продажи, ₽",x.optString("price","0"),true,false),stock=input(form,"Остаток, шт.",x.optString("stock","0"),true,true);
-        Spinner status=pick(form,"Статус",new String[]{"В производстве","В наличии","Закончилось","Снято"},s(x,"status")),producer=pick(form,"Где производится",new String[]{"Типография","Коллект","Самостоятельно"},s(x,"producer"));
+        Spinner status=pick(form,"Статус",new String[]{"В производстве","В наличии","Закончилось","Снято"},s(x,"status"));
         AlertDialog dlg=new AlertDialog.Builder(this).setTitle(existing==null?"Новый товар":"Редактирование товара").setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dlg.setOnDismissListener(d->{photoResult=null;if(!saved[0]&&!chosenPhoto[0].equals(initialPhoto)){File f=productPhotoFile(chosenPhoto[0]);if(f!=null)f.delete();}});
         dlg.setOnShowListener(v->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
@@ -600,7 +647,7 @@ public class MainActivity extends Activity {
                 stock.setError("В резерве "+held+" шт. Сначала измените поставку или список маркета");
                 return;
             }
-            x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.getSelectedItem());x.put("producer",producer.getSelectedItem());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
+            x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.getSelectedItem());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
             tags = draft;
             persist();
             saved[0] = true;
@@ -632,6 +679,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("current",current);
+        out.putString("accountOrigin",accountOrigin);
         out.putString("pendingExport",pendingExport);
         out.putString("detailId",detailId);
         out.putString("detailOrigin",detailOrigin);
@@ -646,9 +694,15 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
+        if (requestCode==Themes.IMPORT || requestCode==Themes.EXPORT) {
+            if (resultCode==RESULT_OK && data!=null && data.getData()!=null)
+                Themes.file(this, requestCode, data.getData());
+            return;
+        }
         if (requestCode==PHOTO_REQUEST) {
             Consumer<String> callback=photoResult;
             photoResult=null;
+            if (callback==null && "account".equals(current)) callback=new AccountScreen(this)::savePhoto;
             if (callback!=null && resultCode==RESULT_OK && data!=null && data.getData()!=null) {
                 String filename=saveProductPhoto(data.getData());
                 if (filename!=null) callback.accept(filename);
@@ -679,12 +733,13 @@ public class MainActivity extends Activity {
         } catch (Exception e) {ui.toast("Не удалось подготовить таблицу");}
     }
     @Override public void onBackPressed() {
+        if ("account".equals(current)) {showPage(accountOrigin);return;}
         if ("supply".equals(current)) {supply.back();return;}
         if ("session".equals(current)) {market.back();return;}
         if ("markets".equals(current) && MarketsScreen.goBack(this)) return;
         if ("product".equals(current)) returnFromProduct();
         else if ("shelf".equals(current)) shelves.back();
-        else if ("production".equals(current)) showPage("more");
+        else if ("production".equals(current) || "archive".equals(current) || "settings".equals(current)) showPage("more");
         else if (!"home".equals(current)) showPage("home");
         else super.onBackPressed();
     }

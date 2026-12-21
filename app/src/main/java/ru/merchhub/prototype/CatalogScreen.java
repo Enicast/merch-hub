@@ -109,7 +109,7 @@ final class CatalogScreen extends StoreUi {
         JSONArray list=shelf.optJSONArray("usual");
         if (list!=null) for (int i=0;i<list.length();i++) {
             String id=list.optString(i);
-            if (SaleBook.find(a.items("products"),id)!=null) usual.add(id);
+            if (SaleBook.find(a.visible("products"),id)!=null) usual.add(id);
         }
         usualOnly=!usual.isEmpty() && picked.isEmpty();
         LinearLayout root=column(), head=column(), footer=column();
@@ -167,8 +167,8 @@ final class CatalogScreen extends StoreUi {
             plus.setAlpha(n<stock ? 1f : .35f);
             updateTotal();
         };
-        tap(minus,() -> set.accept(quantities.getOrDefault(id,0)-1));
-        tap(plus,() -> set.accept(quantities.getOrDefault(id,0)+1));
+        RepeatPress.bind(minus,() -> set.accept(quantities.getOrDefault(id,0)-1));
+        RepeatPress.bind(plus,() -> set.accept(quantities.getOrDefault(id,0)+1));
         tap(value,() -> {
             EditText input = new EditText(a);
             input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
@@ -260,7 +260,7 @@ final class CatalogScreen extends StoreUi {
         empty.setGravity(Gravity.CENTER);
         empty.addView(glyph("products",MUTED),size(40,40));
         gap(empty,12);
-        boolean noProducts = a.items("products").length()==0;
+        boolean noProducts = a.visible("products").length()==0;
         empty.addView(text(noProducts ? "Каталог пока пуст" : "Товаров не найдено",18,INK,true));
         gap(empty,8);
         empty.addView(button(noProducts ? "Добавить товар" : "Сбросить фильтры",false,() -> {
@@ -271,7 +271,7 @@ final class CatalogScreen extends StoreUi {
                 search.setText("");
                 refresh.run();
             }
-            else if (a.items("products").length()==0) a.productDialog(null,() -> a.showPage("products"));
+            else if (a.visible("products").length()==0) a.productDialog(null,() -> a.showPage("products"));
             else a.selectTab("products");
         }));
         page.addView(empty,new LinearLayout.LayoutParams(FULL,0,1));
@@ -310,7 +310,7 @@ final class CatalogScreen extends StoreUi {
             rail.addView(chip("Все товары",!usualOnly,() -> {usualOnly=false;refresh.run();}));
             gap(rail,6);
         }
-        rail.addView(chip("Теги"+(selected.isEmpty() ? "  ⌄" : " · "+selected.size()),!selected.isEmpty(),
+        rail.addView(chip("Фильтр по тегам"+(selected.isEmpty() ? "  ⌄" : " · "+selected.size()),!selected.isEmpty(),
                 () -> tagSheet(refresh)));
         if (shelf==null && !preparing() && (selected.isEmpty() || event!=null)) {
             gap(rail,6);
@@ -320,10 +320,14 @@ final class CatalogScreen extends StoreUi {
             gap(rail,6);
             rail.addView(chip("Мало",lowOnly,() -> {lowOnly=!lowOnly;refresh.run();}));
         }
-        for (String id : selected.isEmpty() ? a.tags().ids() : selected) {
+        if (!selected.isEmpty()) {
+            gap(rail,6);
+            rail.addView(link("Сбросить",() -> {selected.clear();refresh.run();}));
+        }
+        for (String id : a.tags().ids()) {
             gap(rail,6);
             boolean on = selected.contains(id);
-            rail.addView(chip(a.tags().name(id)+(on ? "  ×" : ""),on,() -> {
+            rail.addView(chip((on ? "✓ " : "")+a.tags().name(id),on,() -> {
                 if (!selected.add(id)) selected.remove(id);
                 refresh.run();
             }));
@@ -331,7 +335,7 @@ final class CatalogScreen extends StoreUi {
     }
 
     private boolean matches(JSONObject p,Set<String> ids,boolean all) {
-        return p != null && (!pickedOnly || quantities.containsKey(p.optString("id")))
+        return p != null && (!Archive.hidden(p) || marketSale!=null || picking() && quantities.containsKey(p.optString("id"))) && (!pickedOnly || quantities.containsKey(p.optString("id")))
                 && (marketSale==null || SaleBook.find(MarketStock.goods(event),p.optString("id"))!=null)
                 && (!usualOnly || usual.contains(p.optString("id")))
                 && (!lowOnly || a.low(p)) && a.tags().matches(p,query,ids,all);
@@ -344,13 +348,14 @@ final class CatalogScreen extends StoreUi {
         Set<String> draft = new LinkedHashSet<>(selected);
         boolean[] all = {requireAll};
         LinearLayout header = row();
-        header.addView(title("Теги"),weight());
+        header.addView(text("Фильтр по тегам",23,INK,true),weight());
         Button reset = link("Сбросить",null);
         header.addView(reset);
         content.addView(header);
         gap(content,10);
         LinearLayout list = column();
         LinearLayout modes = row();
+        TextView explanation=text("",14,MUTED,false);
         Button apply = button("",true,() -> {
             selected.clear(); selected.addAll(draft);
             requireAll = all[0];
@@ -367,6 +372,8 @@ final class CatalogScreen extends StoreUi {
             String needle = "";
             public void run() {
                 modes.removeAllViews();
+                explanation.setText(all[0] ? "У товара должны быть все отмеченные теги." :
+                        "Достаточно хотя бы одного из отмеченных тегов.");
                 for (String mode : new String[]{"Любой из тегов","Все сразу"}) {
                     boolean both = modes.getChildCount() != 0;
                     if (both) gap(modes,6);
@@ -404,9 +411,11 @@ final class CatalogScreen extends StoreUi {
         tap(reset,() -> {draft.clear();search.setText("");filters.run();});
         gap(content,10);
         content.addView(modes);
+        gap(content,6);
+        content.addView(explanation);
         gap(content,8);
         content.addView(scroll(list),new LinearLayout.LayoutParams(FULL,FIT,1));
-        if (shelf==null && event==null) content.addView(link("Управление тегами",() -> {
+        if (shelf==null && event==null) content.addView(link("Создать или изменить теги",() -> {
             dialog.dismiss();
             a.manageTags(refresh);
         }),size(FULL,FIT));
@@ -469,7 +478,7 @@ final class CatalogScreen extends StoreUi {
             else if (picking()) stock = "Доступно "+count;
             else if ("Снято".equals(product.optString("status"))) stock = "Снято";
             TextView badge = text(stock,13,(event==null ? a.low(product) : count<=2) ? ORANGE : INK,true);
-            badge.setBackground(a.shape(0xf5ffffff,0,15));
+            badge.setBackground(a.shape(CARD,0,15));
             pad(badge,9,4);
             FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(FIT,FIT,Gravity.BOTTOM|Gravity.END);
             badgeParams.setMargins(0,0,dp(8),dp(8));
@@ -505,6 +514,11 @@ final class CatalogScreen extends StoreUi {
         }
     }
 
+    private void reservation(LinearLayout list,String icon,String name,String detail,boolean archived,Runnable open) {
+        if (archived) entry(list,"box",MUTED,name,detail+" · В архиве",() -> a.showPage("archive"));
+        else entry(list,icon,"store".equals(icon) ? OK : BLUE,name,detail,open);
+    }
+
     View detail(String id) {
         JSONObject p = SaleBook.find(a.items("products"),id);
         if (p == null) return create();
@@ -522,7 +536,16 @@ final class CatalogScreen extends StoreUi {
             content.addView(text(publicName,15,MUTED,false));
         gap(content,5);
         content.addView(text(a.money(p.optDouble("price",0)),23,INK,true));
-        a.showProductTags(content,p);
+        LinearLayout tags=group();
+        pad(tags,12,8);
+        LinearLayout manage=row();
+        manage.addView(text("Теги",16,INK,true),weight());
+        manage.addView(link(a.tags().selection(p).isEmpty() ? "＋ Добавить теги" : "Изменить",
+                () -> a.editProductTags(p)));
+        tags.addView(manage);
+        a.showProductTags(tags,p);
+        tap(tags,() -> a.editProductTags(p));
+        content.addView(tags);
         gap(content,15);
         LinearLayout info = group();
         LinearLayout counter = row();
@@ -555,11 +578,10 @@ final class CatalogScreen extends StoreUi {
             sell.setEnabled(free>0 && SaleBook.available(p));
             sell.setAlpha(sell.isEnabled() ? 1 : .45f);
         };
-        tap(minus,() -> {if (a.changeStock(p,-1)) refresh.run();});
-        tap(plus,() -> {if (a.changeStock(p,1)) refresh.run();});
+        RepeatPress.bind(minus,() -> {if (a.changeStock(p,-1)) refresh.run();});
+        RepeatPress.bind(plus,() -> {if (a.changeStock(p,1)) refresh.run();});
         refresh.run();
         metric(info,"Себестоимость",a.money(p.optDouble("cost",0)),INK);
-        metric(info,"Производство",p.optString("producer","—"),INK);
         content.addView(info);
         gap(content,12);
         LinearLayout actions = group();
@@ -568,7 +590,8 @@ final class CatalogScreen extends StoreUi {
             JSONObject m=events.optJSONObject(i);
             if (!MarketStock.held(m)) continue;
             int held=MarketStock.remaining(SaleBook.find(MarketStock.goods(m),id));
-            if (held>0) entry(actions,"markets",BLUE,m.optString("name"),"В резерве "+held+" шт.",() -> a.market.enter(m));
+            if (held>0) reservation(actions,"markets",m.optString("name"),"В резерве "+held+" шт.",
+                    Archive.hidden(m),() -> a.market.enter(m));
         }
         JSONArray supplies=a.items("supplies"), shelves=a.items("shelves");
         for (int i=0;i<supplies.length();i++) {
@@ -576,16 +599,18 @@ final class CatalogScreen extends StoreUi {
             int held=ShelfStock.held(shipment,id);
             if (held==0) continue;
             JSONObject sh=SaleBook.find(shelves,shipment.optString("shelfId"));
-            if (sh!=null) entry(actions,"box",BLUE,sh.optString("name")+" · № "+shipment.optInt("number"),
-                    "В резерве "+held+" шт.",() -> a.supply.open(sh,shipment));
+            if (sh!=null) reservation(actions,"box",sh.optString("name")+" · № "+shipment.optInt("number"),
+                    "В резерве "+held+" шт.",Archive.hidden(sh) || Archive.hidden(shipment),() -> a.supply.open(sh,shipment));
         }
         for (int i=0;i<shelves.length();i++) {
             JSONObject sh=shelves.optJSONObject(i);
             int n=ShelfStock.onShelf(sh,id);
-            if (n>0) entry(actions,"store",OK,sh.optString("name"),"На полке "+n+" шт.",() -> a.shelf(sh));
+            if (n>0) reservation(actions,"store",sh.optString("name"),"На полке "+n+" шт.",
+                    Archive.hidden(sh),() -> a.shelf(sh));
         }
         entry(actions,"history",BLUE,"История продаж",null,() -> a.sales().history(p));
         content.addView(actions);
+        content.addView(a.archive.remove("products",p,a::returnFromProduct),size(FULL,FIT));
         body.addView(scroll(content),new LinearLayout.LayoutParams(FULL,0,1));
         LinearLayout footer = column();
         pad(footer,16,10);

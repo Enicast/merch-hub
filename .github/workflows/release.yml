@@ -77,12 +77,40 @@ jobs:
           adb shell uiautomator dump /sdcard/home.xml
           adb pull /sdcard/home.xml home.xml
           grep -Eq 'text="(Сегодня|На сегодня)"' home.xml
-          grep -q 'Проверить обновления' home.xml
           python3 - <<'PY'
-          import re, subprocess, xml.etree.ElementTree as ET
-          node = next(n for n in ET.parse("home.xml").iter("node") if n.get("content-desc") == "Проверить обновления")
-          x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get("bounds")))
-          subprocess.run(["adb", "shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2)], check=True)
+          import re, subprocess, time, xml.etree.ElementTree as ET
+          def shell(*args):
+              return subprocess.check_output(["adb","shell",*args])
+          def screen():
+              time.sleep(0.7)
+              shell("uiautomator","dump","/sdcard/page.xml")
+              return ET.fromstring(shell("cat","/sdcard/page.xml"))
+          def find(page, label):
+              return next((n for n in page.iter("node") if label in
+                  (n.get("text"), n.get("content-desc"))), None)
+          def tap(page,label):
+              node = find(page,label)
+              assert node is not None, label
+              x1,y1,x2,y2 = map(int,re.findall(r'\d+',node.get("bounds")))
+              shell("input","tap",str((x1+x2)//2),str((y1+y2)//2))
+              return screen()
+          home = ET.parse("home.xml").getroot()
+          assert find(home,"Проверить обновления") is None
+          account = tap(home,"Мой аккаунт")
+          assert find(account,"Логин") is not None
+          home = tap(account,"Назад")
+          more = tap(home,"Ещё")
+          settings = tap(more,"Настройки")
+          assert find(settings,"Название") is not None
+          themes = tap(settings,"Тема")
+          settings = tap(themes,"Тёмная")
+          assert find(settings,"Тёмная") is not None
+          subprocess.run(["adb","exec-out","screencap","-p"],stdout=open("settings.png","wb"),check=True)
+          if find(settings,"Проверить обновления") is None:
+              width,height = map(int,re.findall(r'\d+',settings.find("node").get("bounds"))[-2:])
+              shell("input","swipe",str(width//2),str(3*height//4),str(width//2),str(height//4),"450")
+              settings=screen()
+          tap(settings,"Проверить обновления")
           PY
           sleep 2
           adb exec-out screencap -p > update.png
@@ -99,6 +127,7 @@ jobs:
           name: android-release-check
           path: |
             home.png
+            settings.png
             home.xml
             update.png
             result.png

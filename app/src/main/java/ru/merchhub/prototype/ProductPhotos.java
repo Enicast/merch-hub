@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 
 /** Only visible grid positions request bitmaps. Files and demo images have separate namespaces. */
 final class ProductPhotos {
+    static final String HINT="Рекомендуем квадрат 1200 × 1200 пикселей. Другие пропорции покажем целиком.";
     private final MainActivity a;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final LruCache<String,Bitmap> cache = new LruCache<String,Bitmap>(12 * 1024 * 1024) {
@@ -24,14 +25,14 @@ final class ProductPhotos {
 
     View view(String file, int size) {
         FrameLayout tile = new FrameLayout(a);
-        tile.setBackground(a.shape(0xffe6edf7,0,Math.min(18, size/5)));
+        tile.setBackground(a.shape(StoreUi.TINT,0,Math.min(18, size/5)));
         tile.setClipToOutline(true);
         int px = a.dp(Math.min(42, size/2));
-        tile.addView(a.new AppIcon("box",0xff8ca6c8),new FrameLayout.LayoutParams(px,px,Gravity.CENTER));
+        tile.addView(a.new AppIcon("box",StoreUi.MUTED),new FrameLayout.LayoutParams(px,px,Gravity.CENTER));
         tile.setContentDescription("Фото не добавлено");
         if (file == null || file.isEmpty()) return tile;
         ImageView image = new ImageView(a);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setScaleType(file.startsWith("demo:") ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(image,new FrameLayout.LayoutParams(-1,-1));
         String key = file + (file.startsWith("demo:") ? "" : "/" + size);
@@ -62,7 +63,8 @@ final class ProductPhotos {
 
     private void display(FrameLayout tile, ImageView image, Bitmap bitmap) {
         tile.getChildAt(0).setVisibility(View.INVISIBLE);
-        tile.setContentDescription("Фото товара");
+        if ("Фото не добавлено".contentEquals(tile.getContentDescription()))
+            tile.setContentDescription("Фото товара");
         image.setImageBitmap(bitmap);
     }
 

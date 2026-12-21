@@ -23,9 +23,10 @@ import java.util.function.Consumer;
 
 /** Shared, density-independent controls for the native screens. */
 class StoreUi {
-    static final int PAPER = 0xfff4f5f9, CARD = Color.WHITE, INK = 0xff101319;
-    static final int BLUE = 0xff0666ed, TINT = 0xffe4efff, MUTED = 0xff606671;
-    static final int LINE = 0xffe4e6ed, ORANGE = 0xffb74708, OK = 0xff10734d;
+    static int PAPER = 0xfff4f5f9, CARD = Color.WHITE, INK = 0xff101319;
+    static int BLUE = 0xff0666ed, TINT = 0xffe4efff, MUTED = 0xff606671;
+    static int LINE = 0xffe4e6ed, ORANGE = 0xffb74708, OK = 0xff10734d;
+    static int ON_ACCENT = Color.WHITE;
     static final int FULL = -1, FIT = -2;
     final MainActivity a;
 
@@ -84,13 +85,13 @@ class StoreUi {
         if (click == null) return;
         v.setFocusable(true);
         v.setOnClickListener(ignore -> click.run());
-        v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x191758bf), null, a.shape(CARD,0,14)));
+        v.setForeground(new RippleDrawable(ColorStateList.valueOf((BLUE & 0x00ffffff) | 0x19000000), null, a.shape(CARD,0,14)));
     }
     LinearLayout circle(String key, String label, boolean primary, Runnable click) {
         LinearLayout c = column();
         c.setGravity(Gravity.CENTER);
         c.setBackground(a.shape(primary ? BLUE : CARD, 0, 24));
-        c.addView(glyph(key, primary ? CARD : BLUE), size(24,24));
+        c.addView(glyph(key, primary ? ON_ACCENT : BLUE), size(24,24));
         c.setContentDescription(label);
         tap(c,click);
         c.setLayoutParams(size(46,46));
@@ -121,7 +122,7 @@ class StoreUi {
     Button chip(String label, boolean selected, Runnable click) {
         Button b = button(label, selected, click);
         b.setBackground(a.shape(selected ? BLUE : CARD, 0, 24));
-        b.setTextColor(selected ? CARD : INK);
+        b.setTextColor(selected ? ON_ACCENT : INK);
         b.setSelected(selected);
         b.setMinHeight(dp(44));
         b.setMinimumHeight(dp(44));
@@ -140,7 +141,7 @@ class StoreUi {
         LinearLayout badge = column();
         badge.setGravity(Gravity.CENTER);
         badge.setBackground(a.shape(color,0,10));
-        badge.addView(glyph(icon,CARD),size(22,22));
+        badge.addView(glyph(icon,ThemeSpec.on(color)),size(22,22));
         line.addView(badge,size(36,36));
         gap(line,12);
         LinearLayout captions = column();
@@ -228,7 +229,7 @@ class StoreUi {
     }
     EditText search(LinearLayout parent, String hint, String value, Consumer<String> changed) {
         LinearLayout r = row();
-        r.setBackground(a.shape(0xffe8eaf0,0,15));
+        r.setBackground(a.shape(LINE,0,15));
         pad(r,12,0);
         r.addView(glyph("search",MUTED),size(21,21));
         EditText field = new EditText(a);

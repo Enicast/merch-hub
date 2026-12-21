@@ -56,7 +56,7 @@ final class ShelvesScreen extends StoreUi {
     private void show(String name) {section=name;a.showPage("shelf");}
 
     static void choose(MainActivity a) {
-        JSONArray shelves=a.items("shelves");
+        JSONArray shelves=a.visible("shelves");
         if (shelves.length()==0) {a.shelves.form(null);return;}
         String[] names=new String[shelves.length()];
         for (int i=0;i<names.length;i++) {
@@ -77,20 +77,9 @@ final class ShelvesScreen extends StoreUi {
         return tile;
     }
 
-    private static JSONObject firstDue(JSONObject sh) {
-        JSONArray rows=ShelfStock.array(sh,"payments");
-        JSONObject first=null;
-        for (int i=0;i<rows.length();i++) {
-            JSONObject p=rows.optJSONObject(i);
-            if (p==null || p.optBoolean("paid")) continue;
-            if (first==null || p.optString("date").compareTo(first.optString("date"))<0) first=p;
-        }
-        return first;
-    }
-
     private double unpaid(JSONObject sh) {
         double amount=0;
-        JSONArray payments=ShelfStock.array(sh,"payments");
+        JSONArray payments=Archive.visible(ShelfStock.array(sh,"payments"));
         for (int i=0;i<payments.length();i++) {
             JSONObject p=payments.optJSONObject(i);
             if (p!=null && !p.optBoolean("paid")) amount+=p.optDouble("amount",0);
@@ -114,7 +103,7 @@ final class ShelvesScreen extends StoreUi {
         gap(page,10);
         page.addView(heading("Полки",null,circle("plus","Добавить полку",true,() -> form(null))));
         gap(page,12);
-        JSONArray shelves=a.items("shelves");
+        JSONArray shelves=a.visible("shelves");
         class Filter implements Runnable {
             public void run() {
                 rows.removeAllViews();
@@ -126,7 +115,7 @@ final class ShelvesScreen extends StoreUi {
                     JSONObject sh=shelves.optJSONObject(i);
                     if (sh==null || !matches(sh)) continue;
                     count++;
-                    JSONObject due=firstDue(sh);
+                    JSONObject due=ShelfStock.firstDue(sh);
                     if (due!=null) {total+=unpaid(sh);dueCount++;}
                     if (tab==2 || tab==1 && due==null) continue;
                     if (rows.getChildCount()>0) divider(rows,94);
@@ -137,7 +126,7 @@ final class ShelvesScreen extends StoreUi {
                     label.addView(text(sh.optString("name"),18,INK,true));
                     if (!sh.optString("city").isEmpty()) label.addView(text(sh.optString("city"),15,MUTED,false));
                     gap(label,4);
-                    boolean empty=ShelfStock.array(sh,"payments").length()==0;
+                    boolean empty=Archive.visible(ShelfStock.array(sh,"payments")).length()==0;
                     label.addView(text(due==null ? empty ? "Нет счетов" : "✓ Оплачено" :
                             a.money(unpaid(sh))+" · "+deadline(due),14,due==null ? empty ? MUTED : OK : ORANGE,true));
                     item.addView(label,weight());
@@ -177,7 +166,7 @@ final class ShelvesScreen extends StoreUi {
         Filter filter=new Filter();
         search(page,"Название или город",query,value -> {query=value;filter.run();});
         gap(page,10);
-        tabs.setBackground(a.shape(0xffe6eaf2,0,18));
+        tabs.setBackground(a.shape(LINE,0,18));
         pad(tabs,3,3);
         page.addView(tabs);
         gap(page,14);
@@ -189,11 +178,11 @@ final class ShelvesScreen extends StoreUi {
     }
 
     private void history(LinearLayout list,JSONObject only) {
-        JSONArray supplies=a.items("supplies");
+        JSONArray supplies=a.visible("supplies");
         for (int i=supplies.length()-1;i>=0;i--) {
             JSONObject s=supplies.optJSONObject(i);
             JSONObject sh=SaleBook.find(a.items("shelves"),s.optString("shelfId"));
-            if (sh==null || (only==null ? !matches(sh) : !only.optString("id").equals(s.optString("shelfId")))) continue;
+            if (sh==null || Archive.hidden(sh) || (only==null ? !matches(sh) : !only.optString("id").equals(s.optString("shelfId")))) continue;
             boolean sent=ShelfStock.is(s,ShelfStock.SENT), reserved=ShelfStock.is(s,ShelfStock.RESERVED);
             String state=sent ? "Передано" : reserved ? "В сборке" : ShelfStock.is(s,ShelfStock.DRAFT) ? "Черновик" : "Отменено";
             String title=(only==null ? sh.optString("name") : "Поставка")+" № "+s.optInt("number");
@@ -259,7 +248,7 @@ final class ShelvesScreen extends StoreUi {
         gap(page,14);
         LinearLayout payment=group();
         pad(payment,12,10);
-        JSONObject due=firstDue(sh);
+        JSONObject due=ShelfStock.firstDue(sh);
         LinearLayout amount=row(), copy=column();
         amount.addView(glyph("pay",ORANGE),size(34,34));
         gap(amount,12);
@@ -280,7 +269,7 @@ final class ShelvesScreen extends StoreUi {
         LinearLayout goods=group(), options=group();
         option(goods,"box",BLUE,"Остатки на полке",ShelfStock.count(ShelfStock.array(sh,"balances"),false)+" шт.",() -> show("stock"));
         int active=0;
-        JSONArray supplies=a.items("supplies");
+        JSONArray supplies=a.visible("supplies");
         for (int i=0;i<supplies.length();i++) {
             JSONObject s=supplies.optJSONObject(i);
             if (id.equals(s.optString("shelfId")) && (ShelfStock.is(s,ShelfStock.DRAFT) || ShelfStock.is(s,ShelfStock.RESERVED))) active++;
@@ -293,6 +282,7 @@ final class ShelvesScreen extends StoreUi {
         option(options,"receipt",PURPLE,"История оплат","",() -> show("payments"));
         option(options,"sheet",OK,"Шаблон таблицы","XLSX · CSV",() -> template(sh,() -> show("detail")));
         page.addView(options);
+        page.addView(a.archive.remove("shelves",sh,() -> a.showPage("shelves")),size(FULL,FIT));
         newSupply(footer,sh);
         return root;
     }
@@ -328,6 +318,7 @@ final class ShelvesScreen extends StoreUi {
         draw.run();
         form.addView(photo);
         form.addView(link("Выбрать фото полки",() -> a.choosePhoto(file -> {image[0]=file;draw.run();})));
+        form.addView(text(ProductPhotos.HINT,13,MUTED,false));
         EditText name=labeledField(form,"Название",sh.optString("name"),false);
         EditText city=labeledField(form,"Город",sh.optString("city"),false);
         EditText contact=labeledField(form,"Контакт",sh.optString("contact"),false);
@@ -411,7 +402,7 @@ final class ShelvesScreen extends StoreUi {
     }
 
     private void payments(LinearLayout list,JSONObject sh) {
-        JSONArray payments=ShelfStock.array(sh,"payments");
+        JSONArray payments=Archive.visible(ShelfStock.array(sh,"payments"));
         for (int i=payments.length()-1;i>=0;i--) {
             JSONObject p=payments.optJSONObject(i);
             boolean paid=p.optBoolean("paid");
@@ -419,6 +410,7 @@ final class ShelvesScreen extends StoreUi {
                     deadline(p)+" · отметить оплату";
             entry(list,"pay",paid ? OK : ORANGE,a.money(p.optDouble("amount",0)),description,
                     paid ? null : () -> markPaid(sh,p));
+            list.addView(a.archive.remove("payments",sh.optString("id"),p,() -> show("payments")),size(FULL,FIT));
         }
         if (payments.length()==0) entry(list,"history",MUTED,"Платежей пока нет",null,null);
     }
@@ -432,7 +424,7 @@ final class ShelvesScreen extends StoreUi {
                         JSONObject p=SaleBook.find(shelf.getJSONArray("payments"),charge.getString("id"));
                         MarketStock.ensure(p!=null && !p.optBoolean("paid"),"Счёт уже изменён");
                         p.put("paid",true).put("paidDate",a.dateAfter(0));
-                        shelf.put("paymentDue",firstDue(shelf));
+                        shelf.put("paymentDue",ShelfStock.firstDue(shelf));
                     })) show(section);
                 }).show();
     }
@@ -464,7 +456,7 @@ final class ShelvesScreen extends StoreUi {
                 JSONObject p=new JSONObject().put("id",UUID.randomUUID().toString()).put("amount",sum/100d)
                         .put("date",value(date)).put("paid",paid.isChecked());
                 shelf.put("payments",ShelfStock.array(shelf,"payments").put(p));
-                shelf.put("paymentDue",firstDue(shelf));
+                shelf.put("paymentDue",ShelfStock.firstDue(shelf));
             })) {dialog.dismiss();show(section);}
         }));
         dialog.show();
@@ -529,7 +521,7 @@ final class ShelvesScreen extends StoreUi {
     }
 
     private void movements(LinearLayout list,JSONObject sh) {
-        JSONArray moves=ShelfStock.array(sh,"movements");
+        JSONArray moves=Archive.visible(ShelfStock.array(sh,"movements"));
         for (int i=moves.length()-1;i>=0;i--) {
             JSONObject m=moves.optJSONObject(i);
             boolean returned=m.optBoolean("returned");
@@ -537,6 +529,7 @@ final class ShelvesScreen extends StoreUi {
             entry(list,returned ? "box" : "chart",returned ? BLUE : PURPLE,
                     m.optString("name")+" · "+m.optInt("quantity")+" шт.",date(m.optLong("time"))+
                             " · "+result+"\nОстаток "+m.optInt("before")+" → "+m.optInt("after"),null);
+            list.addView(a.archive.remove("movements",sh.optString("id"),m,() -> show("moves")),size(FULL,FIT));
         }
         if (moves.length()==0) entry(list,"history",MUTED,"Операций пока нет",null,null);
     }

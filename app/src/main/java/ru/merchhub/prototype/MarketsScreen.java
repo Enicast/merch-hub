@@ -1,5 +1,7 @@
 package ru.merchhub.prototype;
 
+import static ru.merchhub.prototype.StoreUi.*;
+
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.res.ColorStateList;
@@ -31,10 +33,9 @@ import java.util.UUID;
 
 /** Native market screen. Dates are stored as ISO dates for existing data compatibility. */
 public final class MarketsScreen {
-    private static final int INK=StoreUi.INK, GREEN=StoreUi.BLUE, PALE=StoreUi.CARD;
-    private static final int MUTED=StoreUi.MUTED, LINE=StoreUi.LINE, ACCENT=StoreUi.BLUE, SOFT_GREEN=StoreUi.TINT;
     private static final Locale RU=new Locale("ru", "RU");
     private static String selectedMarketId=null, calendarDate="";
+    static String shownMonth="";
     private static boolean calendarMode=false;
     private static int listFilter=0;
     private static int dp(MainActivity a,int n){return (int)(n*a.getResources().getDisplayMetrics().density+.5f);}
@@ -42,8 +43,8 @@ public final class MarketsScreen {
     private static TextView text(MainActivity a,String s,int size,boolean bold){TextView t=new TextView(a);t.setText(s);t.setTextSize(size);t.setTextColor(INK);if(bold)t.setTypeface(null,Typeface.BOLD);return t;}
     private static GradientDrawable shape(MainActivity a,int color,int line,int radius){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(a,radius));if(line!=0)b.setStroke(dp(a,1),line);return b;}
     private static void space(MainActivity a,LinearLayout l,int height){View v=new View(a);l.addView(v,new LinearLayout.LayoutParams(1,dp(a,height)));}
-    private static Button button(MainActivity a,String s,boolean primary,View.OnClickListener cb){Button b=new Button(a);b.setText(s);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?Color.WHITE:INK);b.setBackground(shape(a,primary?GREEN:PALE,primary?0:LINE,12));b.setMinHeight(dp(a,48));b.setPadding(dp(a,12),dp(a,6),dp(a,12),dp(a,6));b.setOnClickListener(cb);return b;}
-    private static LinearLayout card(MainActivity a){LinearLayout l=col(a);int p=dp(a,16);l.setPadding(p,p,p,p);l.setBackground(shape(a,PALE,LINE,18));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,0,0,dp(a,14));l.setLayoutParams(lp);return l;}
+    private static Button button(MainActivity a,String s,boolean primary,View.OnClickListener cb){Button b=new Button(a);b.setText(s);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?ON_ACCENT:INK);b.setBackground(shape(a,primary?BLUE:CARD,primary?0:LINE,12));b.setMinHeight(dp(a,48));b.setPadding(dp(a,12),dp(a,6),dp(a,12),dp(a,6));b.setOnClickListener(cb);return b;}
+    private static LinearLayout card(MainActivity a){LinearLayout l=col(a);int p=dp(a,16);l.setPadding(p,p,p,p);l.setBackground(shape(a,CARD,LINE,18));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,0,0,dp(a,14));l.setLayoutParams(lp);return l;}
     private static EditText field(MainActivity a,LinearLayout l,String label,String value,int type){TextView title=text(a,label,14,true);title.setPadding(0,dp(a,10),0,dp(a,3));l.addView(title);EditText e=new EditText(a);e.setSingleLine(true);e.setInputType(type);e.setText(value);e.setTextColor(INK);e.setTextSize(16);l.addView(e);return e;}
     private static ScrollView scroll(MainActivity a,LinearLayout body){ScrollView s=new ScrollView(a);s.setFillViewport(false);s.addView(body);return s;}
     private static void warn(MainActivity a,String s){Toast.makeText(a,s,Toast.LENGTH_LONG).show();}
@@ -68,7 +69,7 @@ public final class MarketsScreen {
         if(optional){Button clear=button(a,"Очистить",false,v->{pick.setTag("");pick.setText("📅  Не выбрана");pick.setContentDescription(label+": Не выбрана");});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(dp(a,8),0,0,0);row.addView(clear,lp);}
         form.addView(row);return pick;
     }
-    private static TextView status(MainActivity a,String value,boolean yes){TextView badge=text(a,(yes?"✓ ":"○ ")+value,12,true);badge.setTextColor(yes?GREEN:MUTED);badge.setPadding(dp(a,9),dp(a,6),dp(a,9),dp(a,6));badge.setBackground(shape(a,yes?SOFT_GREEN:StoreUi.PAPER,0,10));return badge;}
+    private static TextView status(MainActivity a,String value,boolean yes){TextView badge=text(a,(yes?"✓ ":"○ ")+value,12,true);badge.setTextColor(yes?BLUE:MUTED);badge.setPadding(dp(a,9),dp(a,6),dp(a,9),dp(a,6));badge.setBackground(shape(a,yes?TINT:StoreUi.PAPER,0,10));return badge;}
 
     static void select(JSONObject market) {
         selectedMarketId = market==null ? null : market.optString("id");
@@ -91,11 +92,11 @@ public final class MarketsScreen {
     }
 
     private static JSONObject findMarket(MainActivity a,String id){
-        if(id==null)return null;JSONArray arr=a.items("markets");
+        if(id==null)return null;JSONArray arr=a.visible("markets");
         for(int i=0;i<arr.length();i++){JSONObject m=arr.optJSONObject(i);if(m!=null&&id.equals(m.optString("id")))return m;}return null;
     }
     private static String today(){return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());}
-    private static void setSegment(MainActivity a,Button b,boolean selected){b.setTextSize(14);b.setTextColor(selected?Color.WHITE:INK);b.setBackground(shape(a,selected?GREEN:StoreUi.CARD,selected?0:LINE,18));}
+    private static void setSegment(MainActivity a,Button b,boolean selected){b.setTextSize(14);b.setTextColor(selected?ON_ACCENT:INK);b.setBackground(shape(a,selected?BLUE:StoreUi.CARD,selected?0:LINE,18));}
     private static void renderList(MainActivity a,LinearLayout root){
         TodayScreen ui = new TodayScreen(a);
         root.addView(ui.storeHeader("markets"));
@@ -107,19 +108,23 @@ public final class MarketsScreen {
         Button cal=button(a,"▦  Календарь",calendarMode,v->{calendarMode=true;calendarDate="";a.showPage("markets");});setSegment(a,list,!calendarMode);setSegment(a,cal,calendarMode);
         modes.addView(list,new LinearLayout.LayoutParams(0,dp(a,48),1));modes.addView(cal,new LinearLayout.LayoutParams(0,dp(a,48),1));root.addView(modes);space(a,root,12);
         if(calendarMode){
-            CalendarView calendar=new CalendarView(a);calendar.setShowWeekNumber(false);
-            if(!calendarDate.isEmpty())try{SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.US);calendar.setDate(f.parse(calendarDate).getTime(),false,true);}catch(Exception ignored){}
-            calendar.setOnDateChangeListener((v,year,month,day)->{calendarDate=String.format(Locale.US,"%04d-%02d-%02d",year,month+1,day);a.showPage("markets");});
-            root.addView(calendar,new LinearLayout.LayoutParams(-1,dp(a,300)));space(a,root,8);
-            TextView subtitle=text(a,calendarDate.isEmpty()?"Выберите день в календаре":"Маркеты на " + displayDate(calendarDate),14,true);subtitle.setTextColor(MUTED);root.addView(subtitle);space(a,root,8);
+            MarketCalendar calendar=new MarketCalendar(a,shownMonth,calendarDate,date -> {
+                calendarDate=date;
+                if (!date.isEmpty()) shownMonth=date.substring(0,7);
+                a.showPage("markets");
+            });
+            root.addView(calendar.view());
+            space(a,root,10);
+            root.addView(text(a,calendarDate.isEmpty() ? "Маркеты за месяц" : "Маркеты на "+displayDate(calendarDate),17,true));
+            space(a,root,10);
         }else{
             LinearLayout filters=new LinearLayout(a);String[] labels={"Все","Впереди","Заявки","Прошли"};
-            for(int i=0;i<labels.length;i++){final int index=i;boolean active=listFilter==i;TextView f=text(a,labels[i],13,active);f.setGravity(Gravity.CENTER);f.setTextColor(active?ACCENT:INK);f.setBackground(shape(a,active?StoreUi.TINT:StoreUi.CARD,active?0:LINE,20));f.setOnClickListener(v->{listFilter=index;a.showPage("markets");});LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(0,dp(a,42),1);if(i>0)fp.leftMargin=dp(a,6);filters.addView(f,fp);}
+            for(int i=0;i<labels.length;i++){final int index=i;boolean active=listFilter==i;TextView f=text(a,labels[i],13,active);f.setGravity(Gravity.CENTER);f.setTextColor(active?BLUE:INK);f.setBackground(shape(a,active?StoreUi.TINT:StoreUi.CARD,active?0:LINE,20));f.setOnClickListener(v->{listFilter=index;a.showPage("markets");});LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(0,dp(a,42),1);if(i>0)fp.leftMargin=dp(a,6);filters.addView(f,fp);}
             root.addView(filters);space(a,root,14);
         }
-        JSONArray arr=a.items("markets");ArrayList<JSONObject> visible=new ArrayList<>();String now=today();
+        JSONArray arr=a.visible("markets");ArrayList<JSONObject> visible=new ArrayList<>();String now=today();
         for(int i=0;i<arr.length();i++){JSONObject m=arr.optJSONObject(i);if(m==null)continue;String date=m.optString("date","");
-            if(calendarMode&&!calendarDate.isEmpty()&&!calendarDate.equals(date))continue;
+            if(calendarMode && (calendarDate.isEmpty() ? !date.startsWith(shownMonth+"-") : !calendarDate.equals(date))) continue;
             boolean past=m.optBoolean("salesDone") || date.compareTo(now)<0 && !MarketStock.live(m);
             if(!calendarMode&&listFilter==1&&past)continue;
             if(!calendarMode&&listFilter==3&&!past)continue;
@@ -150,11 +155,11 @@ public final class MarketsScreen {
     }
     private static TextView dateBadge(MainActivity a,String iso){
         String day="—",month="";try{SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.US);f.setLenient(false);Date d=f.parse(iso);day=new SimpleDateFormat("d",RU).format(d);month=new SimpleDateFormat("MMM",RU).format(d).replace(".","");}catch(Exception ignored){}
-        TextView v=text(a,day+"\n"+month,15,true);v.setGravity(Gravity.CENTER);v.setTextColor(GREEN);v.setBackground(shape(a,SOFT_GREEN,0,12));v.setMinHeight(dp(a,52));return v;
+        TextView v=text(a,day+"\n"+month,15,true);v.setGravity(Gravity.CENTER);v.setTextColor(BLUE);v.setBackground(shape(a,TINT,0,12));v.setMinHeight(dp(a,52));return v;
     }
     private static void renderDetail(MainActivity a,LinearLayout root,JSONObject m){
         LinearLayout heading=new LinearLayout(a);heading.setGravity(Gravity.CENTER_VERTICAL);Button back=button(a,"‹",false,v->{selectedMarketId=null;a.showPage("markets");});back.setTextSize(28);back.setContentDescription("Назад к списку маркетов");heading.addView(back,new LinearLayout.LayoutParams(dp(a,48),dp(a,48)));spaceHorizontal(a,heading,10);heading.addView(text(a,m.optString("name"),22,true),new LinearLayout.LayoutParams(0,-2,1));root.addView(heading);space(a,root,14);
-        LinearLayout hero=card(a);LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.addView(a.new AppIcon("markets",GREEN),new LinearLayout.LayoutParams(dp(a,46),dp(a,46)));spaceHorizontal(a,row,14);LinearLayout info=col(a);info.addView(text(a,m.optString("name"),18,true));space(a,info,5);TextView subtitle=text(a,(m.optString("city","").isEmpty()?"Город не указан":m.optString("city"))+"\n"+displayDate(m.optString("date","")),14,false);subtitle.setTextColor(MUTED);subtitle.setLineSpacing(dp(a,3),1);info.addView(subtitle);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));hero.addView(row);root.addView(hero);
+        LinearLayout hero=card(a);LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.addView(a.new AppIcon("markets",BLUE),new LinearLayout.LayoutParams(dp(a,46),dp(a,46)));spaceHorizontal(a,row,14);LinearLayout info=col(a);info.addView(text(a,m.optString("name"),18,true));space(a,info,5);TextView subtitle=text(a,(m.optString("city","").isEmpty()?"Город не указан":m.optString("city"))+"\n"+displayDate(m.optString("date","")),14,false);subtitle.setTextColor(MUTED);subtitle.setLineSpacing(dp(a,3),1);info.addView(subtitle);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));hero.addView(row);root.addView(hero);
         if (MarketMode.managed(m)) {
             LinearLayout actions=card(a);
             a.market.shortcut(actions,m);
@@ -169,11 +174,12 @@ public final class MarketsScreen {
         root.addView(text(a,"Пометки",20,true));space(a,root,8);LinearLayout notesCard=card(a);JSONArray notes=m.optJSONArray("notes");
         if(notes==null||notes.length()==0){TextView empty=text(a,"Добавьте список дел для этого маркета",13,false);empty.setTextColor(MUTED);notesCard.addView(empty);space(a,notesCard,8);}else{
             for(int n=0;n<notes.length();n++){JSONObject item=notes.optJSONObject(n);if(item==null)continue;LinearLayout nr=new LinearLayout(a);nr.setGravity(Gravity.CENTER_VERTICAL);
-                CheckBox check=new CheckBox(a);check.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{GREEN,MUTED}));check.setText(item.optString("text",""));check.setTextColor(INK);check.setTextSize(14);check.setChecked(item.optBoolean("done"));
+                CheckBox check=new CheckBox(a);check.setButtonTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{BLUE,MUTED}));check.setText(item.optString("text",""));check.setTextColor(INK);check.setTextSize(14);check.setChecked(item.optBoolean("done"));
                 check.setOnCheckedChangeListener((b,checked)->{try{item.put("done",checked);a.persist();}catch(Exception e){warn(a,"Не удалось сохранить пометку");}});nr.addView(check,new LinearLayout.LayoutParams(0,-2,1));
                 Button remove=button(a,"×",false,v->confirmRemoveNote(a,m,item));remove.setTextSize(20);remove.setContentDescription("Удалить пометку " + item.optString("text",""));nr.addView(remove,new LinearLayout.LayoutParams(dp(a,48),dp(a,48)));notesCard.addView(nr);}
         }
         notesCard.addView(button(a,"+ Добавить пометку",false,v->addNote(a,m)));root.addView(notesCard);
+        root.addView(a.archive.remove("markets",m,() -> a.selectTab("markets")),new LinearLayout.LayoutParams(-1,-2));
         if (m.has("marketState")) return;
         root.addView(text(a,"После маркета",20,true));space(a,root,8);LinearLayout results=card(a);
         if (m.optInt("receiptCount")>0) {
@@ -196,7 +202,7 @@ public final class MarketsScreen {
     }
     private static void step(MainActivity a,LinearLayout parent,String title,boolean done,String detail){
         LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(a,5),0,dp(a,5));
-        TextView dot=text(a,done?"✓":"○",17,true);dot.setGravity(Gravity.CENTER);dot.setTextColor(done?Color.WHITE:ACCENT);dot.setBackground(shape(a,done?GREEN:0xfff7efe5,done?0:0xffd5c6b7,20));row.addView(dot,new LinearLayout.LayoutParams(dp(a,34),dp(a,34)));spaceHorizontal(a,row,12);
+        TextView dot=text(a,done?"✓":"○",17,true);dot.setGravity(Gravity.CENTER);dot.setTextColor(done?ON_ACCENT:BLUE);dot.setBackground(shape(a,done?BLUE:TINT,done?0:LINE,20));row.addView(dot,new LinearLayout.LayoutParams(dp(a,34),dp(a,34)));spaceHorizontal(a,row,12);
         LinearLayout labels=col(a);labels.addView(text(a,title,15,true));if(!detail.isEmpty()){TextView sub=text(a,detail,12,false);sub.setTextColor(MUTED);labels.addView(sub);}row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);
     }
     private static void spaceHorizontal(MainActivity a,LinearLayout l,int width){l.addView(new View(a),new LinearLayout.LayoutParams(dp(a,width),1));}
@@ -228,7 +234,7 @@ public final class MarketsScreen {
     private static void sales(MainActivity a,JSONObject m){
         if(m.has("marketState") || m.optBoolean("salesDone") || m.optInt("receiptCount")>0){warn(a,"Продажи уже списаны");return;}
         LinearLayout l=col(a);int pad=dp(a,20);l.setPadding(pad,0,pad,0);EditText rev=field(a,l,"Выручка, ₽","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        l.addView(text(a,"Продано со склада (повторное списание недоступно)",14,false));JSONArray products=a.items("products");ArrayList<JSONObject> ps=new ArrayList<>();ArrayList<EditText> quantities=new ArrayList<>();
+        l.addView(text(a,"Продано со склада (повторное списание недоступно)",14,false));JSONArray products=a.visible("products");ArrayList<JSONObject> ps=new ArrayList<>();ArrayList<EditText> quantities=new ArrayList<>();
         for(int i=0;i<products.length();i++){JSONObject p=products.optJSONObject(i);if(p==null)continue;ps.add(p);quantities.add(field(a,l,p.optString("name")+" · доступно "+a.free(p),"0",InputType.TYPE_CLASS_NUMBER));}
         AlertDialog d=new AlertDialog.Builder(a).setTitle("Результаты: "+m.optString("name")).setView(scroll(a,l)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить и списать",null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(m.optBoolean("salesDone")){warn(a,"Продажи уже списаны");d.dismiss();return;}double revenue;int[] q=new int[ps.size()];try{revenue=Double.parseDouble(rev.getText().toString().replace(',','.'));if(!Double.isFinite(revenue)||revenue<0)throw new NumberFormatException();for(int i=0;i<q.length;i++){q[i]=Integer.parseInt(quantities.get(i).getText().toString());if(q[i]<0||q[i]>a.free(ps.get(i)))throw new NumberFormatException();}}catch(Exception e){warn(a,"Проверьте выручку и количества: они не должны превышать остатки");return;}try{JSONArray lines=new JSONArray();for(int i=0;i<q.length;i++)if(q[i]>0){JSONObject p=ps.get(i);JSONObject line=new JSONObject();line.put("productId",p.optString("id"));line.put("name",p.optString("name"));line.put("quantity",q[i]);lines.put(line);}for(int i=0;i<q.length;i++)SaleBook.stock(ps.get(i),ps.get(i).optInt("stock")-q[i]);m.put("revenue",revenue);m.put("sales",lines);m.put("salesDone",true);a.persist();d.dismiss();a.showPage("markets");}catch(Exception e){warn(a,"Не удалось сохранить продажи");}}));d.show();

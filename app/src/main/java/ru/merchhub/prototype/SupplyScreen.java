@@ -179,6 +179,7 @@ final class SupplyScreen extends StoreUi {
                 case "handoff": handoff(page,footer,sh,s);break;
                 default: history(page,footer,sh,s);
             }
+            page.addView(a.archive.remove("supplies",s,this::leave),size(FULL,FIT));
         } catch (JSONException | IllegalArgumentException | ArithmeticException e) {
             page.addView(text("Проверьте товары и цены поставки",16,ORANGE,true));
             footer.addView(button("К полке",true,this::leave),size(FULL,FIT));
@@ -328,7 +329,7 @@ final class SupplyScreen extends StoreUi {
                 if (rows++>0) divider(group,14);
                 LinearLayout item=row();
                 pad(item,11,10);
-                TextView check=text(ready ? "✓" : "",18,CARD,true);
+                TextView check=text(ready ? "✓" : "",18,ThemeSpec.on(OK),true);
                 check.setGravity(Gravity.CENTER);
                 check.setBackground(a.shape(ready ? OK : CARD,ready ? OK : BLUE,16));
                 item.addView(check,size(27,27));
@@ -371,7 +372,7 @@ final class SupplyScreen extends StoreUi {
         caption.addView(text(sh.optString("city"),14,MUTED,false));
         gap(caption,7);
         TextView packed=text("✓ Упаковано "+ShelfStock.count(lines,true)+" из "+n+" шт.",14,OK,true);
-        packed.setBackground(a.shape(0xffdff7e9,0,12));
+        packed.setBackground(a.shape(TINT,0,12));
         pad(packed,7,5);
         caption.addView(packed);
         row.addView(caption,weight());
