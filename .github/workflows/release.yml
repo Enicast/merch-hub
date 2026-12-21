@@ -76,7 +76,7 @@ jobs:
           adb exec-out screencap -p > home.png
           adb shell uiautomator dump /sdcard/home.xml
           adb pull /sdcard/home.xml home.xml
-          grep -q 'На сегодня' home.xml
+          grep -Eq 'text="(Сегодня|На сегодня)"' home.xml
           grep -q 'Проверить обновления' home.xml
           python3 - <<'PY'
           import re, subprocess, xml.etree.ElementTree as ET
