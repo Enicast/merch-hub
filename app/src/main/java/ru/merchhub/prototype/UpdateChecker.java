@@ -15,11 +15,12 @@ import java.io.File;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.TimeUnit;
 
-/** One download per process. Only enter the installer from a foreground, idle screen. */
+/** Automatic checks fetch metadata only. Each APK download needs a fresh foreground consent. */
 final class UpdateChecker {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static WeakReference<MainActivity> foreground=new WeakReference<>(null);
     private static boolean busy, manual, awaitingPermission, installing;
+    private static ReleaseInfo offer;
     private static File ready;
     private static Intent confirmation;
 
@@ -55,8 +56,16 @@ final class UpdateChecker {
             return;
         }
         if (!requested && !automatic(a)) return;
+        if (requested && busy && manual && offer==null) {
+            message(a,"Обновление уже проверяется или загружается");
+            return;
+        }
         if (requested && installing) {
             message(a,"Ожидаем завершения установки");
+            proceed();
+            return;
+        }
+        if (ready!=null || offer!=null) {
             proceed();
             return;
         }
@@ -64,7 +73,7 @@ final class UpdateChecker {
             manual=true;
             message(a,"Проверяем обновления на GitHub…");
         }
-        if (busy || installing || ready!=null) {
+        if (busy || installing) {
             proceed();
             return;
         }
@@ -78,38 +87,67 @@ final class UpdateChecker {
         busy=true;
         settings.edit().putLong("last_attempt",now).apply();
         new Thread(() -> {
-            File apk=null;
             try {
                 ReleaseInfo release=ReleaseClient.fetch();
-                if (release.newerThan(BuildConfig.VERSION_CODE)) {
-                    MAIN.post(() -> {
-                        if (manual) message(context,"Загружаем версию "+release.version);
-                    });
-                    apk=DownloadApk.fetch(release,context.getCacheDir());
-                    ApkInstaller.verify(context,apk,release);
-                }
+                MAIN.post(() -> {
+                    busy=false;
+                    boolean requestedManually=manual;
+                    manual=false;
+                    if (!requestedManually && !automatic(context)) return;
+                    settings.edit().putLong("last_check",System.currentTimeMillis()).apply();
+                    if (!release.newerThan(BuildConfig.VERSION_CODE)) {
+                        if (requestedManually) message(context,"Установлена актуальная версия "+BuildConfig.VERSION_NAME);
+                        return;
+                    }
+                    offer=release;
+                    proceed();
+                });
+            } catch (Exception e) {
+                MAIN.post(() -> {
+                    busy=false;
+                    if (manual) message(context,"Не удалось проверить обновления. Повторите позже.");
+                    manual=false;
+                });
+            }
+        },"merch-check").start();
+    }
+
+    private static void askDownload(MainActivity a,ReleaseInfo release) {
+        offer=null;
+        String size=String.format(new java.util.Locale("ru"),"%.1f МБ",release.size/1000000.0);
+        new AlertDialog.Builder(a).setTitle("Мерч-хаб "+release.version)
+                .setMessage("Установлена версия "+BuildConfig.VERSION_NAME+". Скачать обновление с GitHub ("+size+")? "
+                        +"После проверки подписи Android попросит подтвердить установку.")
+                .setNegativeButton("Позже",null)
+                .setPositiveButton("Скачать",(dialog,which) -> download(a.getApplicationContext(),release))
+                .show();
+    }
+
+    private static void download(Context context,ReleaseInfo release) {
+        if (busy || installing || ready!=null) return;
+        busy=true;
+        manual=true;
+        message(context,"Загружаем версию "+release.version);
+        new Thread(() -> {
+            File apk=null;
+            try {
+                apk=DownloadApk.fetch(release,context.getCacheDir());
+                ApkInstaller.verify(context,apk,release);
                 File verified=apk;
                 MAIN.post(() -> {
                     busy=false;
-                    settings.edit().putLong("last_check",System.currentTimeMillis()).apply();
-                    if (verified==null) {
-                        if (manual) message(context,"Установлена актуальная версия "+BuildConfig.VERSION_NAME);
-                        manual=false;
-                        return;
-                    }
                     ready=verified;
-                    if (!manual && !automatic(context)) discard();
-                    else proceed();
+                    proceed();
                 });
             } catch (Exception e) {
                 if (apk!=null) apk.delete();
                 MAIN.post(() -> {
                     busy=false;
-                    if (manual) message(context,"Не удалось получить или проверить обновление. Повторите позже.");
                     manual=false;
+                    message(context,"Не удалось скачать или проверить APK. Установка отменена.");
                 });
             }
-        },"merch-update").start();
+        },"merch-download").start();
     }
 
     static void proceed() {
@@ -122,11 +160,15 @@ final class UpdateChecker {
             catch (RuntimeException e) { failed(a); }
             return;
         }
+        if (offer!=null) {
+            askDownload(a,offer);
+            return;
+        }
         if (ready==null || installing) return;
         if (!ApkInstaller.permitted(a)) {
             awaitingPermission=true;
             new AlertDialog.Builder(a).setTitle("Обновление загружено")
-                    .setMessage("Разрешите «Мерч-хабу» устанавливать обновления. После возврата Android продолжит установку.")
+                    .setMessage("Чтобы передать проверенный APK системному установщику, «Мерч-хабу» нужно разрешение на установку приложений из этого источника. Android отдельно запросит подтверждение.")
                     .setPositiveButton("Разрешить",(d,w) -> {
                         try {
                             a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -162,6 +204,7 @@ final class UpdateChecker {
         } else failed(context);
     }
     private static void discard() {
+        offer=null;
         if (ready!=null) ready.delete();
         ready=null;
         manual=false;

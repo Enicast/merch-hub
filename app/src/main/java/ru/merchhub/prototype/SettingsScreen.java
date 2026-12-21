@@ -42,14 +42,14 @@ final class SettingsScreen extends StoreUi {
         entry(updates,"updates",BLUE,"Проверить обновления","Версия "+BuildConfig.VERSION_NAME,a::checkUpdates)
                 .setContentDescription("Проверить обновления");
         boolean auto=UpdateChecker.automatic(a);
-        option(updates,"history",OK,"Автообновление",auto ? "Вкл." : "Выкл.",() -> {
+        option(updates,"history",OK,"Автопроверка",auto ? "Вкл." : "Выкл.",() -> {
             UpdateChecker.automatic(a,!auto);
             a.showPage("settings");
         });
         page.addView(updates);
         gap(page,10);
-        page.addView(text(auto ? "При открытии приложение раз в день проверяет GitHub и загружает обновление. Android может попросить подтвердить установку."
-                : "Автообновление отключено. Проверку можно запустить вручную.",13,MUTED,false));
+        page.addView(text(auto ? "Раз в день при открытии проверяем версию на GitHub. Скачивание — только по нажатию «Скачать». Установку нужно подтвердить в Android."
+                : "Автопроверка отключена. Нажмите «Проверить обновления», чтобы узнать о новой версии.",13,MUTED,false));
         return scroll(page);
     }
 

@@ -52,7 +52,7 @@ final class ApkInstaller {
         params.setAppPackageName(context.getPackageName());
         params.setSize(file.length());
         if (Build.VERSION.SDK_INT>=31)
-            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
         int id=installer.createSession(params);
         boolean committed=false;
         try (PackageInstaller.Session session=installer.openSession(id)) {
