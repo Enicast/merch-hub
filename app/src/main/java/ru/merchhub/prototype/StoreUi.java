@@ -7,7 +7,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
-import android.graphics.drawable.InsetDrawable;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.OvalShape;
 import android.widget.Switch;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -181,6 +184,45 @@ class StoreUi {
         return row;
     }
 
+    void photoField(LinearLayout parent,String label,String[] file,Consumer<String> discardDraft) {
+        LinearLayout panel=group();
+        LinearLayout item=row(), copy=column(), preview=column();
+        pad(item,12,12);
+        item.addView(preview,size(86,86));
+        gap(item,14);
+        TextView action=text(label,16,BLUE,true);
+        copy.addView(action);
+        gap(copy,5);
+        TextView help=text(ProductPhotos.HINT,13,MUTED,false);
+        help.setLineSpacing(dp(2),1);
+        copy.addView(help);
+        item.addView(copy,weight());
+        panel.addView(item);
+        LinearLayout erase=column();
+        divider(erase,14);
+        panel.addView(erase);
+        Runnable refresh=() -> {
+            boolean empty=file[0].isEmpty();
+            preview.removeAllViews();
+            if (empty) {
+                preview.setGravity(Gravity.CENTER);
+                preview.setBackground(a.shape(TINT,0,17));
+                preview.addView(glyph("photo",BLUE),size(32,32));
+            } else preview.addView(a.photoView(file[0],86),size(86,86));
+            action.setText(empty ? label : "Заменить фото");
+            erase.setVisibility(empty ? View.GONE : View.VISIBLE);
+        };
+        Consumer<String> select=value -> {
+            if (!file[0].isEmpty() && !value.equals(file[0])) discardDraft.accept(file[0]);
+            file[0]=value;
+            refresh.run();
+        };
+        tap(item,() -> a.choosePhoto(select));
+        erase.addView(link("Убрать фото",() -> select.accept("")),size(FULL,FIT));
+        refresh.run();
+        parent.addView(panel);
+    }
+
     EditText inputBox() {
         EditText value=new EditText(a);
         StateListDrawable surface=new StateListDrawable();
@@ -201,17 +243,24 @@ class StoreUi {
         toggle.setTextSize(16);
         toggle.setTextColor(INK);
         toggle.setShowText(false);
-        toggle.setSwitchMinWidth(dp(50));
+        toggle.setSwitchMinWidth(dp(54));
         toggle.setSwitchPadding(dp(12));
         toggle.setMinimumHeight(dp(52));
         toggle.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable track=a.shape(Color.WHITE,0,16);
-        track.setSize(dp(50),dp(30));
+        track.setSize(dp(54),dp(28));
         track.setColor(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},
                 new int[]{BLUE,ThemeSpec.mix(CARD,INK,23)}));
-        GradientDrawable thumb=a.shape(Color.WHITE,0,15);
-        thumb.setSize(dp(24),dp(24));
-        toggle.setThumbDrawable(new InsetDrawable(thumb,dp(3)));
+        // InsetDrawable would also shrink the track through its optical insets.
+        ShapeDrawable thumb=new ShapeDrawable(new OvalShape() {
+            @Override public void draw(Canvas canvas,Paint paint) {
+                canvas.drawCircle(getWidth()/2,getHeight()/2,dp(11),paint);
+            }
+        });
+        thumb.getPaint().setColor(Color.WHITE);
+        thumb.setIntrinsicWidth(dp(27));
+        thumb.setIntrinsicHeight(dp(28));
+        toggle.setThumbDrawable(thumb);
         toggle.setTrackDrawable(track);
         toggle.setSplitTrack(false);
         toggle.setChecked(checked);
@@ -219,10 +268,48 @@ class StoreUi {
         return toggle;
     }
 
-    EditText labeledField(LinearLayout parent,String label,String initial,boolean numeric) {
+    final class Choice {
+        final LinearLayout view=row();
+        private int index;
+        private final String[] values;
+
+        Choice(String label,String[] values,int initial) {
+            this.values=values;
+            this.index=initial;
+            view.setMinimumHeight(dp(50));
+            pad(view,14,10);
+            view.setBackground(a.shape(CARD,LINE,15));
+            TextView current=text(values[index],16,INK,false);
+            view.addView(current,weight());
+            view.addView(glyph("right",MUTED),size(17,17));
+            tap(view,() -> new MerchDialog.Builder(a).setTitle(label)
+                    .setSingleChoiceItems(values,index,(dialog,i) -> {
+                        index=i;
+                        current.setText(values[i]);
+                    }).show());
+        }
+
+        int index() { return index; }
+        String value() { return values[index]; }
+    }
+
+    Choice choiceField(LinearLayout form,String label,String[] values,String selected) {
+        caption(form,label);
+        int index=0;
+        for (int i=0;i<values.length;i++) if (values[i].equals(selected)) index=i;
+        Choice choice=new Choice(label,values,index);
+        form.addView(choice.view,size(FULL,FIT));
+        return choice;
+    }
+
+    void caption(LinearLayout parent,String label) {
         TextView title=text(label,14,MUTED,true);
         title.setPadding(dp(3),dp(12),0,dp(6));
         parent.addView(title);
+    }
+
+    EditText labeledField(LinearLayout parent,String label,String initial,boolean numeric) {
+        caption(parent,label);
         EditText value=inputBox();
         value.setSingleLine(true);
         value.setContentDescription(label);

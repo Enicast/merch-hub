@@ -1,7 +1,7 @@
 package ru.merchhub.prototype;
 
 import android.app.Dialog;
-import android.app.TimePickerDialog;
+import android.widget.NumberPicker;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -181,15 +181,43 @@ final class MarketMode extends StoreUi {
         return String.format(Locale.ROOT,"%02d:%02d",minutes/60,minutes%60);
     }
 
+    private NumberPicker wheel(String title,int max,int value) {
+        NumberPicker picker=new NumberPicker(a);
+        picker.setMinValue(0);
+        picker.setMaxValue(max);
+        picker.setFormatter(n -> String.format(Locale.ROOT,"%02d",n));
+        picker.setWrapSelectorWheel(true);
+        picker.setValue(value);
+        picker.setContentDescription(title);
+        if (android.os.Build.VERSION.SDK_INT>=29) {
+            picker.setTextColor(INK);
+            picker.setSelectionDividerHeight(dp(1));
+        }
+        return picker;
+    }
+
     private void time(JSONObject m,String key,int minutes) {
-        new TimePickerDialog(a,(v,h,min) -> {
-            int value=h*60+min;
+        NumberPicker hours=wheel("Часы",23,minutes/60), mins=wheel("Минуты",59,minutes%60);
+        LinearLayout form=column(), clock=row();
+        pad(form,16,0);
+        clock.setGravity(android.view.Gravity.CENTER);
+        clock.setBackground(a.shape(CARD,0,20));
+        clock.addView(hours,size(94,FIT));
+        clock.addView(text(":",24,BLUE,true));
+        clock.addView(mins,size(94,FIT));
+        form.addView(clock);
+        boolean start="opens".equals(key);
+        new MerchDialog.Builder(a).setTitle(start ? "Начало маркета" : "Конец маркета")
+                .setView(form).setPositiveButton("Готово",(d,w) -> {
+            hours.clearFocus();
+            mins.clearFocus();
+            int value=hours.getValue()*60+mins.getValue();
             if (a.editMarket(id,(data,market) -> {
                 market.put(key,value);
                 if (MarketStock.live(market)) market.put("endsAt",MarketStock.endTime(
                         market.getLong("startedAt"),market.optInt("opens",600),market.optInt("closes",1140)));
             })) go(MarketStock.live(m) ? "sell" : "pack");
-        },minutes/60,minutes%60,true).show();
+        }).show();
     }
 
     private LinearLayout packing(JSONObject m) {

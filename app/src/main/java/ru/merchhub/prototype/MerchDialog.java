@@ -113,8 +113,11 @@ final class MerchDialog extends Dialog {
             TextView title=ui.text(spec.title==null ? "" : spec.title.toString(),22,INK,true);
             top.addView(ui.limit(title,2),ui.weight());
             if (close) {
-                LinearLayout x=ui.circle("close","Закрыть",false,this::cancel);
-                x.removeAllViews();
+                LinearLayout x=ui.column();
+                x.setGravity(Gravity.CENTER);
+                x.setContentDescription("Закрыть");
+                x.setBackground(a.shape(CARD,0,24));
+                ui.tap(x,this::cancel);
                 x.addView(ui.glyph("close",MUTED),ui.size(19,19));
                 top.addView(x,ui.size(44,44));
             }

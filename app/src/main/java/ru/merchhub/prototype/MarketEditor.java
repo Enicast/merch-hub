@@ -21,7 +21,7 @@ final class MarketEditor extends StoreUi {
     private String date, deadline;
     private EditText name, city, cost;
     private Switch submitted, accepted, paid;
-    private TextView marketDate, dueDate, reminder;
+    private TextView marketDate, dueDate, reminder, hint;
 
     MarketEditor(MainActivity a,JSONObject old) {
         super(a);
@@ -55,18 +55,19 @@ final class MarketEditor extends StoreUi {
                 }));
         divider(dates,56);
         reminder=choice(dates,"bell","Напомнить",this::chooseNotice);
-        renderDates();
+        hint=text("",13,MUTED,false);
+        hint.setPadding(dp(6),dp(9),dp(6),0);
+        form.addView(hint);
 
         LinearLayout participation=section(form,"Участие");
         String table=original.isNull("tableCost") ? "" : original.optString("tableCost","");
-        cost=field(participation,"pay","Стоимость стола",table,"Не указана",true);
+        cost=field(participation,"pay","Стоимость стола",table,"—",true);
         cost.setEnabled(!original.has("finalReport"));
         submitted=status(participation,"Заявка подана","submitted");
         accepted=status(participation,"Заявка принята","accepted");
         paid=status(participation,"Стол оплачен","paid");
-        TextView hint=text("Напоминание о сроке подачи заявки появится при открытии приложения.",13,MUTED,false);
-        hint.setPadding(dp(6),dp(10),dp(6),dp(2));
-        form.addView(hint);
+        submitted.setOnCheckedChangeListener((button,checked) -> renderDates());
+        renderDates();
         MerchDialog dialog=new MerchDialog.Builder(a).setTitle(creating ? "Новый маркет" : "Изменить маркет")
                 .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dialog.getButton(MerchDialog.BUTTON_POSITIVE).setOnClickListener(v -> save(dialog));
@@ -148,6 +149,9 @@ final class MarketEditor extends StoreUi {
         marketDate.setText(date.isEmpty() ? "Выбрать" : a.day(date));
         dueDate.setText(deadline.isEmpty() ? "Выбрать" : a.day(deadline));
         reminder.setText(notice(days));
+        hint.setText(submitted.isChecked() ? "Заявка уже подана. Напоминание выключено."
+                : deadline.isEmpty() ? "Укажите срок подачи заявки, чтобы включить напоминание."
+                : "Напоминание появится при открытии приложения.");
     }
 
     static String notice(int days) {
@@ -201,6 +205,10 @@ final class MarketEditor extends StoreUi {
         if (title.isEmpty()) {
             name.requestFocus();
             name.setError("Введите название маркета");
+            return;
+        }
+        if (days<0 || days>3650) {
+            customNotice();
             return;
         }
         if (date.isEmpty()) {

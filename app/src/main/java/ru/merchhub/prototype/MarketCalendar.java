@@ -94,9 +94,9 @@ final class MarketCalendar extends StoreUi {
                 boolean on=iso.equals(selected), now=iso.equals(today);
                 int color=on ? ON_ACCENT : counts[day]>0 ? BLUE : INK;
                 cell.setBackground(a.shape(on ? BLUE : counts[day]>0 ? TINT : CARD,now ? BLUE : 0,14));
-                cell.addView(text(String.valueOf(day),15,color,now || on || counts[day]>0));
+                cell.addView(text(String.valueOf(day),15,color,now || on || counts[day]>0),size(FIT,FIT));
                 TextView dots=text(counts[day]==0 ? "" : counts[day]==1 ? "●" : counts[day]==2 ? "● ●" : "● ● ●",7,color,true);
-                cell.addView(dots);
+                cell.addView(dots,size(FIT,FIT));
                 cell.setContentDescription(a.day(iso)+(now ? ", сегодня" : "")+", маркетов "+counts[day]);
                 cell.setSelected(on);
                 tap(cell,() -> choose.accept(on && !picking ? "" : iso));
@@ -104,6 +104,7 @@ final class MarketCalendar extends StoreUi {
             panel.addView(days);
         }
         LinearLayout actions=row();
+        gap(actions,7);
         actions.addView(text("●  Есть маркет",13,BLUE,true),weight());
         actions.addView(link("Сегодня",() -> choose.accept(today)));
         if (!picking && !selected.isEmpty()) actions.addView(link("Весь месяц",() -> choose.accept("")));

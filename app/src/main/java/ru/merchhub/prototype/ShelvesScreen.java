@@ -6,11 +6,9 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -303,16 +301,9 @@ final class ShelvesScreen extends StoreUi {
     private void form(JSONObject original) {
         JSONObject sh=original==null ? new JSONObject() : original;
         String id=sh.optString("id",UUID.randomUUID().toString());
-        LinearLayout form=page(), photo=column();
+        LinearLayout form=page();
         String[] image={sh.optString("photoFile")};
-        Runnable draw=() -> {
-            photo.removeAllViews();
-            if (!image[0].isEmpty()) photo.addView(a.photoView(image[0],110),size(110,110));
-        };
-        draw.run();
-        form.addView(photo);
-        form.addView(link("Выбрать фото полки",() -> a.choosePhoto(file -> {image[0]=file;draw.run();})));
-        form.addView(text(ProductPhotos.HINT,13,MUTED,false));
+        photoField(form,"Выбрать фото полки",image,file -> {});
         EditText name=labeledField(form,"Название",sh.optString("name"),false);
         EditText city=labeledField(form,"Город",sh.optString("city"),false);
         EditText contact=labeledField(form,"Контакт",sh.optString("contact"),false);
@@ -352,18 +343,16 @@ final class ShelvesScreen extends StoreUi {
         form.addView(text("Название и порядок колонок одинаковы для Excel и CSV.",15,MUTED,false));
         form.addView(rows);
         ArrayList<EditText> names=new ArrayList<>();
-        ArrayList<Spinner> fields=new ArrayList<>();
+        ArrayList<Choice> fields=new ArrayList<>();
         class Column {
             void add(String title,String key) {
                 LinearLayout item=column(), controls=row();
                 EditText name=labeledField(item,"Заголовок",title,false);
-                Spinner field=new Spinner(a);
-                field.setContentDescription("Поле таблицы");
-                field.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,SupplyTable.LABELS));
-                field.setSelection(Math.max(0,SupplyTable.index(key)));
+                Choice field=new Choice("Поле таблицы",SupplyTable.LABELS,Math.max(0,SupplyTable.index(key)));
+                gap(item,6);
                 names.add(name);
                 fields.add(field);
-                controls.addView(field,weight());
+                controls.addView(field.view,weight());
                 Button remove=link("×",() -> {
                     if (names.size()==1) {toast("Оставьте хотя бы одну колонку");return;}
                     rows.removeView(item);
@@ -387,7 +376,7 @@ final class ShelvesScreen extends StoreUi {
             for (int i=0;i<names.size();i++) {
                 if (value(names.get(i)).isEmpty()) {names.get(i).setError("Укажите заголовок");return;}
                 columns.put(value(names.get(i)));
-                keys.put(SupplyTable.KEYS[fields.get(i).getSelectedItemPosition()]);
+                keys.put(SupplyTable.KEYS[fields.get(i).index()]);
             }
             if (a.editStore(data -> ShelfStock.require(data,sh.getString("id"))
                     .put("columns",columns).put("mapping",keys))) {d.dismiss();saved.run();}

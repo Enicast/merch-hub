@@ -22,8 +22,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
-import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -168,6 +166,10 @@ public class MainActivity extends Activity {
                 case "more":
                     for (int i=0;i<3;i++)canvas.drawCircle(5+i*7,12,1,stroke);
                     break;
+                case "photo":
+                    canvas.drawRoundRect(2,3,22,21,4,4,stroke);
+                    canvas.drawCircle(8,9,2,stroke);line(canvas,3,18,8,13);
+                    line(canvas,8,13,11,16);line(canvas,11,16,17,10);line(canvas,17,10,22,15);break;
                 case "close":line(canvas,5,5,19,19);line(canvas,19,5,5,19);break;
                 case "check":line(canvas,4,12,10,18);line(canvas,10,18,21,6);break;
                 case "pin": {
@@ -584,7 +586,8 @@ public class MainActivity extends Activity {
         space(form, 14);
         TextView tagCount=text("",15,INK,true);
         form.addView(tagCount);
-        form.addView(text("Нажмите тег, чтобы отметить его или убрать. Можно выбрать несколько.",13,MUTED,false));
+        space(form,4);
+        form.addView(text("Можно выбрать несколько тегов.",13,MUTED,false));
         space(form, 8);
         TagFlow choices = new TagFlow(this);
         form.addView(choices, new LinearLayout.LayoutParams(-1, -2));
@@ -602,7 +605,7 @@ public class MainActivity extends Activity {
                     });
                     choices.addView(chip);
                 }
-                Button add = tagButton("+ Создать и добавить", false);
+                Button add = tagButton("＋ Создать тег", false);
                 add.setTextColor(BLUE);
                 add.setOnClickListener(v -> tagNameDialog(draft, null, id -> {
                     selected.add(id);
@@ -652,33 +655,38 @@ public class MainActivity extends Activity {
         if (numeric && integer) field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         return field;
     }
-    private Spinner pick(LinearLayout form,String label,String[] options,String value){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);Spinner e=new Spinner(this);e.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));for(int i=0;i<options.length;i++)if(options[i].equals(value))e.setSelection(i);form.addView(e);return e;}
     void productDialog(JSONObject existing, Runnable onSave){
         JSONObject x=existing==null?obj("id",id(),"status","В наличии","cost",0,"price",0,"stock",0):existing;
         LinearLayout form=page(); final String initialPhoto=x.optString("photoFile","");final String[] chosenPhoto={initialPhoto};final boolean[] saved={false};
-        LinearLayout photoArea=column();photoArea.setGravity(Gravity.CENTER);photoArea.setBackground(shape(TINT,0,16));photoArea.setPadding(dp(10),dp(10),dp(10),dp(10));form.addView(photoArea);
-        Runnable refreshPhoto=()->{photoArea.removeAllViews();photoArea.addView(photoView(chosenPhoto[0],140),new LinearLayout.LayoutParams(dp(140),dp(140)));};refreshPhoto.run();
-        form.addView(text(ProductPhotos.HINT,13,MUTED,false));
-        LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER);Button choose=btn("Выбрать фото",false),remove=btn("Убрать",false);
-        actions.addView(choose,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(48),1);rp.leftMargin=dp(8);actions.addView(remove,rp);space(form,8);form.addView(actions);
-        choose.setOnClickListener(v->{photoResult=filename->{if(!chosenPhoto[0].equals(initialPhoto)){File old=productPhotoFile(chosenPhoto[0]);if(old!=null)old.delete();}chosenPhoto[0]=filename;refreshPhoto.run();};try{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("image/*");startActivityForResult(intent,PHOTO_REQUEST);}catch(Exception e){photoResult=null;Toast.makeText(this,"Не удалось открыть выбор фотографии",Toast.LENGTH_LONG).show();}});
-        remove.setOnClickListener(v->{if(!chosenPhoto[0].equals(initialPhoto)){File old=productPhotoFile(chosenPhoto[0]);if(old!=null)old.delete();}chosenPhoto[0]="";refreshPhoto.run();});
+        ui.photoField(form,"Выбрать фото",chosenPhoto,file -> {
+            if (!file.equals(initialPhoto)) {
+                File draftPhoto=productPhotoFile(file);
+                if (draftPhoto!=null) draftPhoto.delete();
+            }
+        });
         EditText name=input(form,"Внутреннее название",s(x,"name"),false,false), shelfName=input(form,"Название для полок и маркетов",s(x,"shelfName"),false,false);
         ProductTags draft = tags.copy();
         Set<String> selected = draft.selection(x);
         productTagPicker(form, draft, selected);
-        EditText cost=input(form,"Себестоимость, ₽",x.optString("cost","0"),true,false),price=input(form,"Цена продажи, ₽",x.optString("price","0"),true,false),stock=input(form,"Остаток, шт.",x.optString("stock","0"),true,true);
-        Spinner status=pick(form,"Статус",new String[]{"В производстве","В наличии","Закончилось","Снято"},s(x,"status"));
+        LinearLayout prices=ui.row(), left=column(), right=column();
+        prices.addView(left,ui.weight());
+        ui.gap(prices,10);
+        prices.addView(right,ui.weight());
+        form.addView(prices);
+        EditText cost=input(left,"Себестоимость, ₽",x.optString("cost","0"),true,false);
+        EditText price=input(right,"Цена продажи, ₽",x.optString("price","0"),true,false);
+        EditText stock=input(form,"Остаток, шт.",x.optString("stock","0"),true,true);
+        StoreUi.Choice status=ui.choiceField(form,"Статус",new String[]{"В производстве","В наличии","Закончилось","Снято"},s(x,"status"));
         MerchDialog dlg=new MerchDialog.Builder(this).setTitle(existing==null?"Новый товар":"Редактирование товара").setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dlg.setOnDismissListener(d->{photoResult=null;if(!saved[0]&&!chosenPhoto[0].equals(initialPhoto)){File f=productPhotoFile(chosenPhoto[0]);if(f!=null)f.delete();}});
         dlg.setOnShowListener(v->dlg.getButton(MerchDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
             String nm=name.getText().toString().trim();if(nm.isEmpty()){name.setError("Введите название");return;}double c=Double.parseDouble(cost.getText().toString().replace(',','.')), pr=Double.parseDouble(price.getText().toString().replace(',','.'));int st=Integer.parseInt(stock.getText().toString());if(!Double.isFinite(c)||!Double.isFinite(pr)||c<0||pr<0||st<0)throw new NumberFormatException();
             int held=MarketStock.allReserved(data,x.optString("id"),null,null);
-            if(st<held || (held>0 && "Снято".equals(status.getSelectedItem()))) {
+            if(st<held || (held>0 && "Снято".equals(status.value()))) {
                 stock.setError("В резерве "+held+" шт. Сначала измените поставку или список маркета");
                 return;
             }
-            x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.getSelectedItem());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
+            x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.value());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
             tags = draft;
             persist();
             saved[0] = true;
