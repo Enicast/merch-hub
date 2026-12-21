@@ -690,8 +690,24 @@ public class MainActivity extends Activity {
         if (numeric && integer) field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         return field;
     }
-    void productDialog(JSONObject existing, Runnable onSave){
-        JSONObject x=existing==null?obj("id",id(),"status","В наличии","cost",0,"price",0,"stock",0):existing;
+    void productDialog(JSONObject existing, Runnable onSave) {
+        productDialog(existing, null, product -> onSave.run());
+    }
+
+    void copyProduct(JSONObject source) {
+        try {
+            productDialog(null, ProductCopy.draft(source, tags), copy -> {
+                detailId = copy.optString("id");
+                showPage("product");
+            });
+        } catch (JSONException ex) {
+            ui.toast("Не удалось скопировать товар");
+        }
+    }
+
+    private void productDialog(JSONObject existing, JSONObject copy, Consumer<JSONObject> onSave) {
+        JSONObject x = existing != null ? existing : copy != null ? copy :
+                obj("id",id(),"status","В наличии","cost",0,"price",0,"stock",0);
         LinearLayout form=page(); final String initialPhoto=x.optString("photoFile","");final String[] chosenPhoto={initialPhoto};final boolean[] saved={false};
         ui.photoField(form,"Выбрать фото",chosenPhoto,file -> {
             if (!file.equals(initialPhoto)) {
@@ -700,6 +716,7 @@ public class MainActivity extends Activity {
             }
         });
         EditText name=input(form,"Внутреннее название",s(x,"name"),false,false), shelfName=input(form,"Название для полок и маркетов",s(x,"shelfName"),false,false);
+        if (copy != null) shelfName.setHint("Как внутреннее название");
         ProductTags draft = tags.copy();
         Set<String> selected = draft.selection(x);
         productTagPicker(form, draft, selected);
@@ -710,9 +727,11 @@ public class MainActivity extends Activity {
         form.addView(prices);
         EditText cost=input(left,"Себестоимость, ₽",x.optString("cost","0"),true,false);
         EditText price=input(right,"Цена продажи, ₽",x.optString("price","0"),true,false);
-        EditText stock=input(form,"Остаток, шт.",x.optString("stock","0"),true,true);
+        EditText stock=input(form,copy == null ? "Остаток, шт." : "Остаток нового товара, шт.",x.optString("stock","0"),true,true);
         StoreUi.Choice status=ui.choiceField(form,"Статус",new String[]{"В производстве","В наличии","Закончилось","Снято"},s(x,"status"));
-        MerchDialog dlg=new MerchDialog.Builder(this).setTitle(existing==null?"Новый товар":"Редактирование товара").setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        String title = existing != null ? "Редактирование товара" : copy != null ? "Копия товара" : "Новый товар";
+        MerchDialog dlg=new MerchDialog.Builder(this).setTitle(title).setView(scroll(form))
+                .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dlg.setOnDismissListener(d->{photoResult=null;if(!saved[0]&&!chosenPhoto[0].equals(initialPhoto)){File f=productPhotoFile(chosenPhoto[0]);if(f!=null)f.delete();}});
         dlg.setOnShowListener(v->dlg.getButton(MerchDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
             String nm=name.getText().toString().trim();if(nm.isEmpty()){name.setError("Введите название");return;}double c=Double.parseDouble(cost.getText().toString().replace(',','.')), pr=Double.parseDouble(price.getText().toString().replace(',','.'));int st=Integer.parseInt(stock.getText().toString());if(!Double.isFinite(c)||!Double.isFinite(pr)||c<0||pr<0||st<0)throw new NumberFormatException();
@@ -721,12 +740,27 @@ public class MainActivity extends Activity {
                 stock.setError("В резерве "+held+" шт. Сначала измените поставку или список маркета");
                 return;
             }
-            x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.value());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
-            tags = draft;
-            persist();
+            if (saved[0]) return;
+            String sn=shelfName.getText().toString().trim();
+            ProductTags previous=tags;
+            tags=draft;
+            boolean ok=editStore(next -> {
+                if (!next.has("products")) next.put("products",new JSONArray());
+                JSONArray products=next.getJSONArray("products");
+                JSONObject target=existing==null ? new JSONObject().put("id",x.getString("id")) :
+                        SaleBook.find(products,x.getString("id"));
+                if (target==null) throw new IllegalArgumentException("Товар не найден");
+                target.put("name",nm).put("shelfName",sn.isEmpty()?nm:sn);
+                draft.assign(target,selected);
+                target.put("cost",c).put("price",pr).put("stock",st).put("status",status.value());
+                if (chosenPhoto[0].isEmpty()) target.remove("photoFile");
+                else target.put("photoFile",chosenPhoto[0]);
+                if (existing==null) products.put(target);
+            });
+            if (!ok) { tags=previous; return; }
             saved[0] = true;
             dlg.dismiss();
-            onSave.run();
+            onSave.accept(SaleBook.find(items("products"),x.getString("id")));
         }catch(Exception err){Toast.makeText(this,"Проверьте цену, себестоимость и остаток",Toast.LENGTH_LONG).show();}}));dlg.show();
     }
     void choosePhoto(Consumer<String> callback) {

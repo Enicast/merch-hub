@@ -626,7 +626,11 @@ final class CatalogScreen extends StoreUi {
         if (!publicName.isEmpty() && !publicName.equals(p.optString("name")))
             content.addView(text(publicName,15,MUTED,false));
         gap(content,5);
-        content.addView(text(a.money(p.optDouble("price",0)),23,INK,true));
+        LinearLayout price = row();
+        price.addView(text(a.money(p.optDouble("price",0)),23,INK,true),weight());
+        price.addView(button("Создать копию",false,() -> a.copyProduct(p)));
+        content.addView(price);
+        gap(content,12);
         LinearLayout tags=group();
         pad(tags,12,8);
         LinearLayout manage=row();
