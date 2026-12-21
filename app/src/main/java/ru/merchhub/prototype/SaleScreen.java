@@ -146,13 +146,17 @@ final class SaleScreen extends StoreUi {
         cash.addView(bills);
         TextView change=text("",17,OK,true);
         Runnable[] recalculate=new Runnable[1];
+        TransferUi transfer=new TransferUi(a);
+        Transfer recipient=event && !replacing ? transfer.active() : null;
+        Button confirm = button(replacing ? "Сохранить исправление" : "Записать продажу",true,null);
         if (event) {
             LinearLayout payment=group(), methods=row();
             pad(methods,4,4);
             for (int i=0;i<PAYMENTS.length;i++) {
                 int chosen=i;
                 boolean on=i==paymentIndex;
-                Button method=on ? button(PAYMENTS[i],false,null) : link(PAYMENTS[i],null);
+                String title=TransferUi.label(PAYMENTS[i]);
+                Button method=on ? button(title,false,null) : link(title,null);
                 method.setSelected(on);
                 method.setTextSize(14);
                 method.setTextColor(on ? BLUE : MUTED);
@@ -167,6 +171,8 @@ final class SaleScreen extends StoreUi {
                         b.setTextColor(j==chosen ? BLUE : MUTED);
                         b.setBackground(a.shape(j==chosen ? TINT : CARD,0,14));
                     }
+                    if (recipient!=null && CashRegister.TRANSFER.equals(PAYMENTS[chosen]) && confirm.isEnabled())
+                        confirm.performClick();
                 });
                 methods.addView(method,weight());
             }
@@ -186,10 +192,11 @@ final class SaleScreen extends StoreUi {
         TextView total = text("",20,INK,true);
         pad(total,4,12);
         content.addView(total);
-        Button confirm = button(replacing ? "Сохранить исправление" : "Записать продажу",true,null);
         content.addView(confirm,size(FULL,FIT));
         Runnable calculate = () -> {
             try {
+                if (event && !replacing) confirm.setText(CashRegister.TRANSFER.equals(PAYMENTS[paymentIndex])
+                        ? (recipient==null ? "Подтвердить перевод" : "Показать QR") : "Записать продажу");
                 boolean isCash=event && CashRegister.CASH.equals(PAYMENTS[paymentIndex]);
                 cash.setVisibility(isCash ? View.VISIBLE : View.GONE);
                 change.setVisibility(isCash ? View.VISIBLE : View.GONE);
@@ -348,7 +355,9 @@ final class SaleScreen extends StoreUi {
             if (event) a.market.refreshCart();
             else a.refreshCart();
         });
-        tap(confirm,() -> {
+        String current=receiptId;
+        Runnable finish=() -> {
+            if (!dialog.isShowing() || !current.equals(receiptId)) return;
             confirm.setEnabled(false);
             readOptions.run();
             if (!a.checkout(receiptId,marketId,cart,event ? PAYMENTS[paymentIndex] : "",seller,replacing)) {
@@ -360,6 +369,25 @@ final class SaleScreen extends StoreUi {
             dialog.dismiss();
             if (event) a.market.go(corrected ? "receipts" : "sell"); else a.showPage("home");
             toast(corrected ? "Чек исправлен" : "Продажа записана");
+        };
+        tap(confirm,() -> {
+            if (!confirm.isEnabled() || !dialog.isShowing()) return;
+            if (event && !replacing && CashRegister.TRANSFER.equals(PAYMENTS[paymentIndex])) {
+                confirm.setEnabled(false);
+                try {
+                    long due=MarketOffers.quote(cart,a.market.current()).total;
+                    String lines=cart.toString();
+                    transfer.collect(recipient,due,() -> {
+                        try {
+                            if (lines.equals(cart.toString()) && due==MarketOffers.quote(cart,a.market.current()).total) {
+                                finish.run();
+                                return;
+                            }
+                        } catch (Exception ignored) { /* Check changes before committing. */ }
+                        toast("Чек изменился. Проверьте сумму");
+                    },calculate);
+                } catch (Exception ex) {calculate.run();toast("Проверьте чек");}
+            } else finish.run();
         });
         dialog.show();
     }

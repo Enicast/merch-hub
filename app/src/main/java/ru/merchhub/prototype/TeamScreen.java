@@ -320,6 +320,8 @@ final class TeamScreen extends StoreUi {
             panel.addView(text(description.toString(),16,INK,false));
             String[] options={CashRegister.CARD,CashRegister.CASH,CashRegister.TRANSFER};
             final String[] method={options[0]};
+            Transfer recipient=Transfer.read(state.optJSONObject("transfer"));
+            Button[] accept={null};
             LinearLayout methods=row();
             long amount=offer.total;
             if (offer.saving>0) panel.addView(text("Экономия по акции "+money(offer.saving),15,OK,true));
@@ -331,6 +333,8 @@ final class TeamScreen extends StoreUi {
             cash.addView(delta);
             panel.addView(cash);
             Runnable update=() -> {
+                if (accept[0]!=null) accept[0].setText(CashRegister.TRANSFER.equals(method[0])
+                        ? (recipient==null ? "Подтвердить перевод" : "Показать QR") : "Записать продажу");
                 cash.setVisibility(CashRegister.CASH.equals(method[0]) ? View.VISIBLE : View.GONE);
                 for (int i=0;i<3;i++) methods.getChildAt(i).setBackground(options[i].equals(method[0]) ? a.shape(TINT,0,12) : null);
                 try {
@@ -341,7 +345,12 @@ final class TeamScreen extends StoreUi {
                 } catch (Exception e) {delta.setText("Проверьте сумму");}
             };
             for (String option:options) {
-                Button b=link(option,() -> {method[0]=option;update.run();});
+                Button b=link(TransferUi.label(option),() -> {
+                    method[0]=option;
+                    update.run();
+                    if (recipient!=null && CashRegister.TRANSFER.equals(option) && accept[0].isEnabled())
+                        accept[0].performClick();
+                });
                 pad(b,0,5);
                 methods.addView(b,weight());
             }
@@ -353,12 +362,12 @@ final class TeamScreen extends StoreUi {
             update.run();
             MerchDialog dialog=new MerchDialog.Builder(a).setTitle("К оплате "+money(amount)).setView(scroll(panel))
                     .setPositiveButton("Записать продажу",null).setNegativeButton("Назад",null).create();
-            dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
+            JSONObject ticket=TeamSales.ticket(cart,method[0]).put("saving",offer.saving);
+            Runnable finish=() -> {
+                if (!dialog.isShowing()) return;
                 try {
-                    if (CashRegister.CASH.equals(method[0]) && CashRegister.change(amount,given.getText().toString())<0) {
-                        toast("Недостаточно наличных");return;
-                    }
-                    if (!a.team.sell(room,market,TeamSales.ticket(cart,method[0]).put("saving",offer.saving))) {
+                    ticket.put("payment",method[0]);
+                    if (!a.team.sell(room,market,ticket,CashRegister.TRANSFER.equals(method[0]))) {
                         toast("Чек не записан. Проверьте остатки и место на телефоне.");return;
                     }
                     cart=new JSONArray();
@@ -366,7 +375,23 @@ final class TeamScreen extends StoreUi {
                     render();
                     toast("Продажа записана");
                 } catch (Exception e) {toast("Проверьте сумму и позиции");}
-            }));
+            };
+            dialog.setOnShowListener(d -> {
+                accept[0]=dialog.getButton(-1);
+                accept[0].setOnClickListener(v -> {
+                    if (!dialog.isShowing() || !v.isEnabled()) return;
+                    try {
+                        if (CashRegister.CASH.equals(method[0]) && CashRegister.change(amount,given.getText().toString())<0) {
+                            toast("Недостаточно наличных");return;
+                        }
+                        if (CashRegister.TRANSFER.equals(method[0])) {
+                            if (!a.team.available(room,cart)) {toast("Проверьте остатки");return;}
+                            v.setEnabled(false);
+                            new TransferUi(a).collect(recipient,amount,finish,() -> v.setEnabled(true));
+                        } else finish.run();
+                    } catch (Exception e) {v.setEnabled(true);toast("Проверьте сумму и позиции");}
+                });
+            });
             dialog.show();
         } catch (Exception ex) {toast("Проверьте чек");}
     }

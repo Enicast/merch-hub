@@ -92,6 +92,25 @@ public class BoothTest {
         assertEquals(10,data.getJSONArray("products").getJSONObject(0).getInt("stock"));
     }
 
+    @Test public void parkedTransferIsRepricedUntilPaidAndCannotBeRecordedTwice() throws Exception {
+        JSONObject data=store(), m=MarketStock.require(data,"m");
+        JSONArray cart=new JSONArray().put(row("a",2));
+        MarketDrafts.park(m,"sale",cart,2,"");
+        JSONObject draft=MarketDrafts.list(m).getJSONObject(0);
+        assertEquals(20000,draft.getLong("totalKop"));
+        JSONArray picked=draft.getJSONArray("cart");
+        picked.put(row("b",1));
+        long due=MarketOffers.quote(picked,m).total;
+        assertEquals(25000,due);
+        assertEquals(10,data.getJSONArray("products").getJSONObject(0).getInt("stock"));
+        JSONObject paid=SaleBook.record(data,"sale","2026-01-01",50,"m",picked,CashRegister.TRANSFER,"",false);
+        assertEquals(0,MarketDrafts.list(MarketStock.require(paid,"m")).length());
+        assertEquals(due,paid.getJSONArray("receipts").getJSONObject(0).getLong("totalKop"));
+        assertThrows(IllegalArgumentException.class,() ->
+                SaleBook.record(paid,"sale","2026-01-01",51,"m",picked,CashRegister.TRANSFER,"",false));
+        assertEquals(8,paid.getJSONArray("products").getJSONObject(0).getInt("stock"));
+    }
+
     @Test public void zonesAreOptionalAndCanBeRenamedPerMarket() throws Exception {
         JSONObject m=MarketStock.require(store(),"m");
         m.put("marketState",MarketStock.RESERVED);

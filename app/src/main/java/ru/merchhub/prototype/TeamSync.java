@@ -86,7 +86,27 @@ final class TeamSync {
     }
 
     boolean sell(String room,String market,JSONObject ticket) {
+        return sell(room,market,ticket,false);
+    }
+
+    boolean available(String room,JSONArray cart) {
         try {
+            JSONObject log=read(room);
+            JSONArray items=log.getJSONObject("state").getJSONArray("items");
+            for (int i=0;i<cart.length();i++) {
+                JSONObject line=cart.getJSONObject(i);
+                JSONObject item=SaleBook.find(items,line.getString("id"));
+                if (item==null || TeamSales.available(item,log.getJSONArray("pending"))<line.getInt("quantity")) return false;
+            }
+            return true;
+        } catch (Exception ex) {return false;}
+    }
+
+    // Stock was checked immediately before showing the payment instructions. A sale on
+    // another device in the meantime must not erase a transfer already received here.
+    boolean sell(String room,String market,JSONObject ticket,boolean confirmedTransfer) {
+        try {
+            if (confirmedTransfer && !CashRegister.TRANSFER.equals(ticket.optString("payment"))) return false;
             JSONObject log=read(room), state=log.getJSONObject("state");
             if (log.optBoolean("closing") || (market==null && errors.getOrDefault(room,"").startsWith("Доступ закрыт"))) return false;
             JSONArray queue=log.getJSONArray("pending");
@@ -100,7 +120,7 @@ final class TeamSync {
                 JSONObject line=cart.getJSONObject(i);
                 JSONObject item=SaleBook.find(state.getJSONArray("items"),line.getString("id"));
                 if (item==null || item.getLong("priceKop")!=line.getLong("priceKop")
-                        || TeamSales.available(item,queue)<line.getInt("quantity")) return false;
+                        || (!confirmedTransfer && TeamSales.available(item,queue)<line.getInt("quantity"))) return false;
             }
             queue.put(ticket);
             if (!write(room,log)) return false;

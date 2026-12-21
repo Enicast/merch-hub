@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS booth (
     room TEXT PRIMARY KEY REFERENCES teams ON DELETE CASCADE,
     deals BLOB NOT NULL, photos BLOB NOT NULL, board BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recipients (
+    room TEXT PRIMARY KEY REFERENCES teams ON DELETE CASCADE,
+    value BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS readiness (
     helper TEXT PRIMARY KEY REFERENCES helpers ON DELETE CASCADE,
     stamp INTEGER NOT NULL, seen INTEGER NOT NULL, images INTEGER NOT NULL,
@@ -48,6 +52,7 @@ def disconnect_all(db, owner):
 def clean_backup(db):
     db.execute("DELETE FROM helpers")
     db.execute("DELETE FROM messages")
+    db.execute("DELETE FROM recipients")
     db.execute("UPDATE booth SET photos='{}',board='[]'")
     db.execute("UPDATE teams SET invitation=NULL, ended=1")
 
@@ -163,7 +168,7 @@ def booth_action(db, team, sender, action, data, now):
 
 def create(db, room, actor, data, now):
     extended = data.get("version")==2
-    allowed = {"name","items","version","deals","photos"} if extended else {"name","items"}
+    allowed = {"name","items","version","deals","photos","transfer"} if extended else {"name","items"}
     if set(data) - allowed or not isinstance(data.get("items"), list) or not 1 <= len(data["items"]) <= 1000:
         raise m.Problem(400, "invalid_market")
     m.capacity(db)
@@ -189,6 +194,13 @@ def create(db, room, actor, data, now):
                (room, actor, m.text(data.get("name"), 180), m.encode(items)))
     if extended:
         db.execute("INSERT INTO booth VALUES(?,?,?,?)",(room,m.encode(deals),m.encode(photos),b"[]"))
+        if "transfer" in data:
+            info=data["transfer"]
+            if (not isinstance(info,dict) or set(info)!={"phone","name","bank"}
+                    or not re.fullmatch(r"79[0-9]{9}",m.text(info["phone"],11))):
+                raise m.Problem(400,"invalid_recipient")
+            recipient={k:m.text(v,40) for k,v in info.items()}
+            db.execute("INSERT INTO recipients VALUES(?,?)",(room,m.encode(recipient)))
 
 
 def join(db, data, now):
@@ -218,6 +230,9 @@ def state(db, team, owner, after, now):
     plan=db.execute("SELECT deals,board FROM booth WHERE room=?",(room,)).fetchone()
     if plan:
         result.update(version=2,deals=json.loads(plan["deals"]),board=json.loads(plan["board"]))
+        recipient=db.execute("SELECT value FROM recipients WHERE room=?",(room,)).fetchone()
+        if recipient:
+            result["transfer"]=json.loads(recipient[0])
     result["messages"] = m.rows(db, """SELECT id, label AS name, body AS text, created AS time
                                         FROM messages WHERE room=? ORDER BY id""", room)
     if owner:
@@ -308,6 +323,7 @@ def dispatch(db, method, path, auth, data, now):
         db.execute("UPDATE teams SET ended=1,invitation=NULL WHERE id=?", (room,))
         db.execute("DELETE FROM helpers WHERE room=?", (room,))
         db.execute("DELETE FROM messages WHERE room=?", (room,))
+        db.execute("DELETE FROM recipients WHERE room=?", (room,))
         db.execute("UPDATE booth SET photos='{}' WHERE room=?",(room,))
         return {"ok": True}
     if team["ended"]:

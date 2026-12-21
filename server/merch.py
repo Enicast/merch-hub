@@ -301,6 +301,17 @@ def create_app(path=DB):
                 raise Problem(404, "not_found")
             length = int(env.get("CONTENT_LENGTH") or "0")
             route = url[len(BASE):]
+            if method == "GET" and route in ("/pay", "/pay.js"):
+                script = route == "/pay.js"
+                body = Path(__file__).with_name("pay.js" if script else "pay.html").read_bytes()
+                mime = "text/javascript" if script else "text/html"
+                start_response("200 OK", [
+                    ("Content-Type",mime+"; charset=utf-8"), ("Content-Length",str(len(body))),
+                    ("Cache-Control","no-store"), ("X-Content-Type-Options","nosniff"),
+                    ("Referrer-Policy","no-referrer"), ("X-Frame-Options","DENY"),
+                    ("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+                     "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")])
+                return [body]
             public = method == "POST" and route in ("/register","/recover","/login","/assist")
             if length < 0 or length > LIMIT or (public and length > 2048):
                 raise Problem(413, "too_large")

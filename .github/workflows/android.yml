@@ -24,6 +24,8 @@ jobs:
       - name: Test registration, backups, helpers and offline sales on temporary databases
         working-directory: server
         run: python3 -B -m unittest -v
+      - name: Check bank links and manual fallbacks without sending payments
+        run: node .github/pay_qa.js
       - name: Check Android SDK
         run: |
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"

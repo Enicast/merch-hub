@@ -13,7 +13,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Always use one HTTPS origin. Never send the device credential across redirects. */
 final class HubApi {
-    private static final String BASE="https://enicaster.ru/merch-hub/v1";
+    static final String BASE="https://enicaster.ru/merch-hub/v1";
     private static final int LIMIT=8*1024*1024;
 
     static final class Error extends IOException {

@@ -36,6 +36,7 @@ final class SettingsScreen extends StoreUi {
         entry(appearance,"sheet",MUTED,"Своя тема","Загрузить или сохранить JSON",() -> files(custom));
         page.addView(appearance);
 
+        new TransferUi(a).settings(page);
         section(page,"Обновления",null,null);
         LinearLayout updates=group();
         entry(updates,"updates",BLUE,"Проверить обновления","Версия "+BuildConfig.VERSION_NAME,a::checkUpdates)

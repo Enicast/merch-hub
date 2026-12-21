@@ -138,8 +138,8 @@ class TeamTest(unittest.TestCase):
                 self.assertEqual(0,db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0])
             self.assertEqual(1,db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0])
 
-    def modern(self):
-        plan={"name":"Ярмарка","version":2,
+    def modern(self,**settings):
+        plan={**settings,"name":"Ярмарка","version":2,
               "items":[{**self.item,"zone":"Папка","quantity":6}],
               "deals":[{"id":"d","title":"Стикеры","base":9999,"ids":["p"],"amount":25000,"units":3}],
               "photos":{"p":"/9j/2Q=="}}
@@ -148,6 +148,34 @@ class TeamTest(unittest.TestCase):
         body={"code":pin,"name":"Катя"}
         self.request("POST","/assist",body,status=426)
         return self.request("POST","/assist",{**body,"version":2})["token"]
+
+    def test_recipient_belongs_to_author_only_and_is_temporary(self):
+        recipient={"bank":"Т-Банк","name":"Тест","phone":"79"+"0"*9}
+        guest=self.modern(transfer=recipient)
+        self.request("POST",self.url+"open",{"transfer":{}},guest,403)
+        self.request("GET",self.url+"state/0",status=401)
+        self.assertEqual(recipient,self.request("GET",self.url+"state/0",token=guest)["transfer"])
+        ticket={**self.cart,"payment":"СБП"}
+        for _ in range(2):
+            self.request("POST",self.url+"sale",ticket,guest)
+        state=self.request("GET",self.url+"state/0",token=self.owner)
+        self.assertEqual(1,len(state["sales"]))
+        self.assertNotIn("transfer",state["sales"][0])
+        copy=self.db.with_name("clean.db")
+        merch.backup(self.db,copy)
+        with closing(merch.connect(copy)) as db:
+            self.assertEqual(0,db.execute("SELECT COUNT(*) FROM recipients").fetchone()[0])
+        self.request("POST",self.url+"leave",{},guest)
+        self.request("POST",self.url+"end",{},self.owner)
+        self.assertNotIn("transfer",self.request("GET",self.url+"state/0",token=self.owner))
+
+    def test_recipient_rejects_unknown_fields(self):
+        plan={**self.start,"version":2,
+              "transfer":{"bank":"Сбер","name":"Тест","phone":"79"+"0"*9,"url":"invalid"}}
+        self.request("POST",self.url+"open",plan,self.owner,400)
+        self.request("POST",self.url+"open",{**plan,"transfer":{}},self.owner,400)
+        guest=self.modern()
+        self.assertNotIn("transfer",self.request("GET",self.url+"state/0",token=guest))
 
     def test_scoped_photos_and_discount_enforced(self):
         guest=self.modern()

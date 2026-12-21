@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Перевод · Мерч-хаб</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f2;color:#162e24;font:16px/1.4 system-ui,sans-serif}
+main{max-width:458px;margin:auto;padding:20px 16px}
+header{display:flex;align-items:center;gap:9px;font-weight:720;letter-spacing:-.3px}
+svg{width:32px;height:32px}
+article{border-radius:26px;background:white;padding:20px;margin-top:18px;box-shadow:0 6px 25px #0f3f2110}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,9vw,42px);letter-spacing:-1px;overflow-wrap:anywhere}
+h2{font-size:19px;letter-spacing:-.4px;margin:20px 0 10px}
+small,p{color:#53675d;font-size:14px}strong{display:block;overflow-wrap:anywhere;font-size:18px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #e5eee8;padding:12px 0}
+.row:first-child{padding-top:0}.row:last-child{padding-bottom:0;border:0}
+.row div{min-width:0}button,a{font:inherit;font-weight:620;cursor:pointer;border:none;border-radius:16px;min-height:50px;padding:13px;
+display:flex;align-items:center;justify-content:center;text-decoration:none;text-align:center;width:100%;margin-bottom:10px}
+.copy{font-size:14px;padding:0 11px;min-height:44px;color:#186043;background:#ecf5f0;width:auto;margin:0}
+#tbank{color:#292114;background:#ffdc54}#sber,#direct{color:white;background:#126844}
+#notice{color:#804512;font-weight:600;margin:12px 0}footer{margin-top:18px}
+[hidden]{display:none!important}
+</style>
+<script src="pay.js" defer></script>
+</head>
+<body>
+<main>
+<header><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#225141"/>
+<path d="M8 12H24L25 25H7ZM12 13V10A4 4 0 0 1 20 10V13" fill="#fff6e8" stroke="#fff6e8" stroke-width="2"/>
+<path d="M15 22Q14 15 22 15Q21 22 15 22M14 22Q9 22 10 18Q14 18 14 22" fill="#b35935"/></svg>Мерч-хаб</header>
+<article id="invalid" role="alert">Откройте QR из текущего чека. Если код не читается, попросите у продавца номер для перевода.</article>
+<div id="payment" hidden>
+<article>
+<div class="row"><div><small>Сумма перевода</small><h1 id="total"></h1></div><button class="copy" id="amount">Скопировать</button></div>
+<div class="row"><div><small>Телефон</small><strong id="phone"></strong></div><button class="copy" id="number">Скопировать</button></div>
+<div class="row"><div><small>Получатель</small><strong id="name"></strong></div></div>
+<div class="row"><div><small>Банк получателя</small><strong id="bank"></strong></div></div>
+</article>
+<h2>Из какого банка переводите?</h2>
+<a id="tbank">Открыть Т-Банк</a>
+<button id="sber">Скопировать сумму и открыть Сбер</button>
+<a id="direct" hidden>Открыть Сбер без копирования</a>
+<p id="notice" role="status" aria-live="polite"></p>
+<p>Другой банк или ссылка не открылась? В приложении банка выберите перевод по телефону и введите данные выше.</p>
+<footer><p>Перед отправкой сверьте имя, банк и сумму с продавцом. Комиссию и лимиты определяет ваш банк.</p></footer>
+</div>
+</main>
+</body>
+</html>

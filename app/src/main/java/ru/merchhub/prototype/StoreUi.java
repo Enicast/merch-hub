@@ -272,6 +272,7 @@ class StoreUi {
         final LinearLayout view=row();
         private int index;
         private final String[] values;
+        Runnable onChange;
 
         Choice(String label,String[] values,int initial) {
             this.values=values;
@@ -286,6 +287,7 @@ class StoreUi {
                     .setSingleChoiceItems(values,index,(dialog,i) -> {
                         index=i;
                         current.setText(values[i]);
+                        if (onChange!=null) onChange.run();
                     }).show());
         }
 

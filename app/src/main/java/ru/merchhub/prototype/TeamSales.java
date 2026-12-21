@@ -99,6 +99,9 @@ final class TeamSales {
             for (int j=ids.length()-1;j>=0;j--) if (SaleBook.find(items,ids.getString(j))==null) ids.remove(j);
             if (ids.length()==0) rules.remove(i);
         }
-        return new JSONObject().put("version",2).put("name",m.getString("name")).put("items",items).put("deals",rules);
+        JSONObject plan=new JSONObject().put("version",2).put("name",m.getString("name")).put("items",items).put("deals",rules);
+        Transfer recipient=new TransferUi(a).active();
+        if (recipient!=null) plan.put("transfer",recipient.data());
+        return plan;
     }
 }

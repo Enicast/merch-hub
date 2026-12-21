@@ -42,6 +42,7 @@ public final class OfflineFixture extends Instrumentation {
             JSONObject state=new JSONObject().put("name","Тест без сети").put("items",items)
                     .put("images",2).put("version",2).put("deals",new JSONArray().put(rule))
                     .put("board",new JSONArray().put(new JSONObject().put("id",TeamSales.id()).put("number",1).put("status","pickup")));
+            state.put("transfer",new Transfer("79"+"000000000",Transfer.SBER,"Тест").data());
             JSONObject log=new JSONObject().put("state",state).put("pending",new JSONArray());
             try (FileOutputStream stream=new FileOutputStream(new File(c.getNoBackupFilesDir(),"team-"+room+".json"))) {
                 stream.write(log.toString().getBytes(StandardCharsets.UTF_8));

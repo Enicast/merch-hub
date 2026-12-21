@@ -58,6 +58,21 @@ class ApiTest(unittest.TestCase):
         return {"base": base, "requestId": key, "snapshot": {"format": 1, "name": "Кот",
                 "store": {"products": [{"id":"p"}], "shelves": [], "markets": []}}}
 
+    def test_payment_page_is_public_static_and_restricted(self):
+        for route,mime in (("/pay","text/html"),("/pay.js","text/javascript")):
+            response=[]
+            env={"REQUEST_METHOD":"GET","PATH_INFO":merch.BASE+route,"QUERY_STRING":"secret=notreflected"}
+            body=b"".join(self.app(env,lambda s,h:response.append((s,dict(h)))))
+            status,headers=response[0]
+            self.assertEqual("200 OK",status)
+            self.assertTrue(headers["Content-Type"].startswith(mime))
+            self.assertEqual("no-store",headers["Cache-Control"])
+            self.assertEqual("no-referrer",headers["Referrer-Policy"])
+            self.assertIn("default-src 'none'",headers["Content-Security-Policy"])
+            self.assertNotIn(b"notreflected",body)
+            self.assertNotIn(b"fetch(",body)
+        self.request("GET","/pay/merch.py",status=401)
+
     def test_device_lifecycle_and_replay(self):
         primary = self.signin(self.first)
         first = primary["token"]
