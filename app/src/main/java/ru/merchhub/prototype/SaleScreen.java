@@ -132,7 +132,7 @@ final class SaleScreen extends StoreUi {
         gap(content,8);
         LinearLayout list = column();
         content.addView(scroll(list),new LinearLayout.LayoutParams(FULL,FIT,1));
-        EditText author=new EditText(a);
+        EditText author=inputBox();
         LinearLayout cash=group();
         pad(cash,12,8);
         EditText received=labeledField(cash,"Получено, ₽","",true);
@@ -250,7 +250,7 @@ final class SaleScreen extends StoreUi {
                     name.addView(remove,size(44,44));
                     block.addView(name);
                     LinearLayout control = row();
-                    EditText price = new EditText(a);
+                    EditText price = inputBox();
                     price.setTextSize(16);
                     price.setTextColor(BLUE);
                     price.setSingleLine(true);

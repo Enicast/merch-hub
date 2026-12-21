@@ -170,14 +170,14 @@ final class CatalogScreen extends StoreUi {
         RepeatPress.bind(minus,() -> set.accept(quantities.getOrDefault(id,0)-1));
         RepeatPress.bind(plus,() -> set.accept(quantities.getOrDefault(id,0)+1));
         tap(value,() -> {
-            EditText input = new EditText(a);
+            EditText input = inputBox();
             input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
             input.setText(value.getText());
             input.selectAll();
             LinearLayout form = column();
             pad(form,22,12);
             form.addView(input);
-            android.app.AlertDialog d = new android.app.AlertDialog.Builder(a)
+            MerchDialog d = new MerchDialog.Builder(a)
                     .setTitle("Количество · доступно "+stock).setView(form)
                     .setPositiveButton("Готово",null).setNegativeButton("Отмена",null).create();
             d.setOnShowListener(x -> d.getButton(-1).setOnClickListener(v -> {

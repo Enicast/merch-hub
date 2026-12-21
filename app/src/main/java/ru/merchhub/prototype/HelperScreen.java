@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.os.Build;
 import android.text.InputType;
 import android.view.View;
@@ -81,13 +80,13 @@ final class HelperScreen extends StoreUi {
 
     void start(JSONObject market) {
         if (!new CloudSession(a).present()) {
-            new AlertDialog.Builder(a).setTitle("Войдите как автор")
+            new MerchDialog.Builder(a).setTitle("Войдите как автор")
                     .setMessage("Для приглашения помощника нужен аккаунт. После входа вернитесь к этому маркету.")
                     .setPositiveButton("Открыть вход",(d,w) -> a.showPage("cloud"))
                     .setNegativeButton("Назад",null).show();
             return;
         }
-        new AlertDialog.Builder(a).setTitle("Совместные продажи")
+        new MerchDialog.Builder(a).setTitle("Совместные продажи")
                 .setMessage("На сервер отправятся название маркета, список товаров с ценами и остатками. Помощник увидит только этот список и чат. Для начала нужна сеть.\n\nДальше оба телефона смогут продавать офлайн. Перед завершением дождитесь отправки всех чеков. Изменение цен, возвраты и отложенные чеки доступны в обычном режиме.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w) -> {
                     String id=TeamSales.id(), key=market.optString("id");
@@ -109,7 +108,7 @@ final class HelperScreen extends StoreUi {
     private interface Action { void run(JSONObject result) throws Exception; }
 
     private void waitFor(Call call,Action ready,String unauthorized) {
-        AlertDialog loading=new AlertDialog.Builder(a).setMessage("Подключаемся…").setCancelable(false).show();
+        MerchDialog loading=new MerchDialog.Builder(a).setMessage("Подключаемся…").setCancelable(false).show();
         new Thread(() -> {
             try {
                 JSONObject result=call.run();

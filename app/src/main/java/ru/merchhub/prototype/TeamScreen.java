@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -70,7 +69,7 @@ final class TeamScreen extends StoreUi {
         root.addView(scroller,new LinearLayout.LayoutParams(FULL,0,1));
         footer=column();
         root.addView(footer);
-        message=new EditText(a);
+        message=inputBox();
         message.setSingleLine(true);
         message.setTextColor(INK);
         message.setHint("Сообщение");
@@ -117,7 +116,7 @@ final class TeamScreen extends StoreUi {
     }
 
     private void confirm(String title,String detail,String ok,Runnable action) {
-        new AlertDialog.Builder(a).setTitle(title).setMessage(detail).setPositiveButton(ok,(d,w) -> action.run())
+        new MerchDialog.Builder(a).setTitle(title).setMessage(detail).setPositiveButton(ok,(d,w) -> action.run())
                 .setNegativeButton("Отмена",null).show();
     }
 
@@ -273,7 +272,7 @@ final class TeamScreen extends StoreUi {
                 public void afterTextChanged(android.text.Editable s) {update.run();}
             });
             update.run();
-            AlertDialog dialog=new AlertDialog.Builder(a).setTitle("К оплате "+money(amount)).setView(scroll(panel))
+            MerchDialog dialog=new MerchDialog.Builder(a).setTitle("К оплате "+money(amount)).setView(scroll(panel))
                     .setPositiveButton("Записать продажу",null).setNegativeButton("Назад",null).create();
             dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
                 try {
@@ -402,7 +401,7 @@ final class TeamScreen extends StoreUi {
         pin.setGravity(Gravity.CENTER);
         pad(pin,0,14);
         body.addView(pin);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Код маркета").setView(body)
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Код маркета").setView(body)
                 .setPositiveButton("Готово",null).create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();

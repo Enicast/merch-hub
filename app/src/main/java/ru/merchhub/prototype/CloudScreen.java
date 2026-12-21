@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -133,7 +132,7 @@ final class CloudScreen extends StoreUi {
         while (page.getChildCount()>3) page.removeViewAt(3);
         boolean signup="register".equals(mode), recover="recover".equals(mode);
         LinearLayout tabs=row();
-        EditText login=new EditText(a);
+        EditText login=inputBox();
         message.setTextColor(MUTED);
         message.setText(signup ? "Выберите свободный логин. Этот телефон станет первым доверенным устройством." :
                 recover ? "Для восстановления понадобится резервный код из 20 знаков. Старые устройства будут отключены." :
@@ -200,7 +199,7 @@ final class CloudScreen extends StoreUi {
         box.addView(text("/register".equals(path) ? "Подтвердите создание аккаунта после записи кода." :
                 "Прежний резервный код перестанет действовать."+
                 ("/recover".equals(path) ? " Все другие устройства будут отключены." : ""),14,MUTED,false));
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Резервный код").setView(scroll(box))
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Резервный код").setView(scroll(box))
                 .setNegativeButton("Отмена",null).setPositiveButton("Код записан",(d,w) -> {
                     try {
                         body.put("recovery",key);
@@ -250,7 +249,7 @@ final class CloudScreen extends StoreUi {
     }
 
     private void disconnect(String id,String name,boolean own) {
-        new AlertDialog.Builder(a).setTitle(own ? "Выйти из аккаунта?" : "Отключить "+name+"?")
+        new MerchDialog.Builder(a).setTitle(own ? "Выйти из аккаунта?" : "Отключить "+name+"?")
                 .setMessage("Для повторного входа потребуется новый код. Локальные данные останутся на устройстве.")
                 .setNegativeButton("Отмена",null).setPositiveButton(own ? "Выйти" : "Отключить",(d,w) ->
                     request("DELETE","/devices/"+id,null,result -> {
@@ -269,7 +268,7 @@ final class CloudScreen extends StoreUi {
         body.addView(pin);
         TextView time=text("",14,MUTED,false);
         body.addView(time);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Добавить устройство").setView(body)
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Добавить устройство").setView(body)
                 .setNegativeButton("Отозвать код",(d,w) -> request("DELETE","/code",null,result -> {
                     toast("Код отозван"); reload();
                 })).setPositiveButton("Готово",(d,w) -> reload()).create();
@@ -295,7 +294,7 @@ final class CloudScreen extends StoreUi {
             JSONArray list=history.optJSONArray("versions");
             body.addView(text(base==0 ? "Здесь ещё нет копий." :
                     "Выберите версию для скачивания. Хранятся до 20 последних копий.",15,MUTED,false));
-            AlertDialog dialog=new AlertDialog.Builder(a).setTitle(name).setView(scroll(body))
+            MerchDialog dialog=new MerchDialog.Builder(a).setTitle(name).setView(scroll(body))
                     .setNegativeButton("Закрыть",null)
                     .setPositiveButton("Создать копию",(d,w) -> confirmUpload(name,url,base)).create();
             LinearLayout rows=group();
@@ -321,7 +320,7 @@ final class CloudScreen extends StoreUi {
         if (name.trim().isEmpty() || name.trim().length()>64) {
             toast("Укажите в настройках название до 64 символов");return;
         }
-        new AlertDialog.Builder(a).setTitle("Сохранить копию № "+(base+1)+"?")
+        new MerchDialog.Builder(a).setTitle("Сохранить копию № "+(base+1)+"?")
                 .setMessage("Магазин на телефоне «"+name+"» → «"+shop+"» на сервере.\n\nВсе участники этого магазина смогут скачать записи, включая чеки, расходы и контакты. Фото и профиль не передаются. Копия не объединяет изменения с других телефонов.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w) -> {
                     send("PUT",url,() -> {
@@ -336,7 +335,7 @@ final class CloudScreen extends StoreUi {
     }
 
     private void export(String url,long revision) {
-        new AlertDialog.Builder(a).setTitle("Скачать копию № "+revision+"?")
+        new MerchDialog.Builder(a).setTitle("Скачать копию № "+revision+"?")
                 .setMessage("Файл JSON содержит данные магазина в открытом виде. Выберите приватную папку. Телефонные записи не изменятся. Автоматического восстановления пока нет.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Скачать",(d,w) -> {
                     Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)

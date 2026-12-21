@@ -6,6 +6,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.widget.Switch;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -178,15 +181,51 @@ class StoreUi {
         return row;
     }
 
-    EditText labeledField(LinearLayout parent,String label,String initial,boolean numeric) {
-        TextView title=text(label,14,INK,true);
-        title.setPadding(0,dp(10),0,dp(2));
-        parent.addView(title);
+    EditText inputBox() {
         EditText value=new EditText(a);
+        StateListDrawable surface=new StateListDrawable();
+        surface.addState(new int[]{android.R.attr.state_focused},a.shape(CARD,BLUE,15));
+        surface.addState(new int[0],a.shape(CARD,LINE,15));
+        value.setBackground(surface);
         value.setTextColor(INK);
+        value.setHintTextColor(MUTED);
+        value.setTextSize(16);
+        value.setMinimumHeight(dp(50));
+        pad(value,14,10);
+        return value;
+    }
+
+    Switch toggle(String label,boolean checked) {
+        Switch toggle=new Switch(a);
+        toggle.setText(label);
+        toggle.setTextSize(16);
+        toggle.setTextColor(INK);
+        toggle.setShowText(false);
+        toggle.setSwitchMinWidth(dp(50));
+        toggle.setSwitchPadding(dp(12));
+        toggle.setMinimumHeight(dp(52));
+        toggle.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable track=a.shape(Color.WHITE,0,16);
+        track.setSize(dp(50),dp(30));
+        track.setColor(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},
+                new int[]{BLUE,ThemeSpec.mix(CARD,INK,23)}));
+        GradientDrawable thumb=a.shape(Color.WHITE,0,15);
+        thumb.setSize(dp(24),dp(24));
+        toggle.setThumbDrawable(new InsetDrawable(thumb,dp(3)));
+        toggle.setTrackDrawable(track);
+        toggle.setSplitTrack(false);
+        toggle.setChecked(checked);
+        pad(toggle,16,5);
+        return toggle;
+    }
+
+    EditText labeledField(LinearLayout parent,String label,String initial,boolean numeric) {
+        TextView title=text(label,14,MUTED,true);
+        title.setPadding(dp(3),dp(12),0,dp(6));
+        parent.addView(title);
+        EditText value=inputBox();
         value.setSingleLine(true);
         value.setContentDescription(label);
-        value.setTextSize(16);
         if (numeric) value.setInputType(android.text.InputType.TYPE_CLASS_NUMBER |
                 android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         value.setText(initial);

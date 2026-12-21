@@ -1,7 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -10,7 +8,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
@@ -22,7 +19,6 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
@@ -63,7 +59,7 @@ final class ShelvesScreen extends StoreUi {
             JSONObject sh=shelves.optJSONObject(i);
             names[i]=sh.optString("name")+" · "+sh.optString("city");
         }
-        new AlertDialog.Builder(a).setTitle("Поставка на полку").setItems(names,(d,i) ->
+        new MerchDialog.Builder(a).setTitle("Поставка на полку").setItems(names,(d,i) ->
                 a.supply.open(shelves.optJSONObject(i),null)).setNegativeButton("Отмена",null).show();
     }
 
@@ -292,7 +288,7 @@ final class ShelvesScreen extends StoreUi {
     private void contact(JSONObject sh) {
         String person=sh.optString("contact"), phone=sh.optString("phone");
         if (person.isEmpty() && phone.isEmpty()) {form(sh);return;}
-        AlertDialog.Builder d=new AlertDialog.Builder(a).setTitle("Контакт")
+        MerchDialog.Builder d=new MerchDialog.Builder(a).setTitle("Контакт")
                 .setMessage(person+"\n"+phone).setNegativeButton("Готово",null)
                 .setNeutralButton("Изменить",(dialog,w) -> form(sh));
         if (!phone.isEmpty()) d.setPositiveButton("Набрать",(dialog,w) -> {
@@ -323,7 +319,7 @@ final class ShelvesScreen extends StoreUi {
         EditText phone=labeledField(form,"Телефон",sh.optString("phone"),false);
         phone.setInputType(InputType.TYPE_CLASS_PHONE);
         EditText commission=labeledField(form,"Комиссия, %",sh.optString("commission","0"),true);
-        AlertDialog d=new AlertDialog.Builder(a).setTitle(original==null ? "Новая полка" : "Изменить полку")
+        MerchDialog d=new MerchDialog.Builder(a).setTitle(original==null ? "Новая полка" : "Изменить полку")
                 .setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         d.setOnShowListener(dialog -> d.getButton(-1).setOnClickListener(v -> {
             if (value(name).isEmpty()) {name.setError("Укажите название");return;}
@@ -384,7 +380,7 @@ final class ShelvesScreen extends StoreUi {
         JSONArray headings=schema.optJSONArray("columns"), mapping=schema.optJSONArray("mapping");
         for (int i=0;i<headings.length();i++) editor.add(headings.optString(i),mapping.optString(i));
         form.addView(link("＋ Добавить колонку",() -> editor.add("","shelfName")));
-        AlertDialog d=new AlertDialog.Builder(a).setTitle("Шаблон таблицы").setView(scroll(form))
+        MerchDialog d=new MerchDialog.Builder(a).setTitle("Шаблон таблицы").setView(scroll(form))
                 .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         d.setOnShowListener(dialog -> d.getButton(-1).setOnClickListener(v -> {
             JSONArray columns=new JSONArray(), keys=new JSONArray();
@@ -414,7 +410,7 @@ final class ShelvesScreen extends StoreUi {
     }
 
     private void markPaid(JSONObject sh,JSONObject charge) {
-        new AlertDialog.Builder(a).setTitle("Отметить оплату "+a.money(charge.optDouble("amount",0))+"?")
+        new MerchDialog.Builder(a).setTitle("Отметить оплату "+a.money(charge.optDouble("amount",0))+"?")
                 .setMessage(sh.optString("name")+" · "+a.day(charge.optString("date")))
                 .setNegativeButton("Отмена",null).setPositiveButton("Оплачено",(d,w) -> {
                     if (a.editStore(data -> {
@@ -432,16 +428,12 @@ final class ShelvesScreen extends StoreUi {
         EditText amount=labeledField(form,"Сумма, ₽","",true);
         EditText date=labeledField(form,"Дата оплаты или крайний срок",a.dateAfter(0),false);
         date.setFocusable(false);
-        Calendar c=Calendar.getInstance();
-        tap(date,() -> new DatePickerDialog(a,(v,y,m,d) -> {
-            c.set(y,m,d);
-            date.setText(String.format(Locale.ROOT,"%04d-%02d-%02d",y,m+1,d));
-        },c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show());
-        CheckBox paid=new CheckBox(a);
-        paid.setText("Уже оплачено");
-        paid.setTextColor(INK);
-        form.addView(paid);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Платёж за полку").setView(scroll(form))
+        tap(date,() -> MarketCalendar.pick(a,"Дата платежа",value(date),false,date::setText));
+        gap(form,12);
+        android.widget.Switch paid=toggle("Уже оплачено",false);
+        paid.setBackground(a.shape(CARD,0,16));
+        form.addView(paid,size(FULL,FIT));
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Платёж за полку").setView(scroll(form))
                 .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
             long sum;
@@ -477,7 +469,7 @@ final class ShelvesScreen extends StoreUi {
             caption.addView(text("Продажа или возврат",13,BLUE,false));
             row.addView(caption,weight());
             row.addView(text(n+" шт.",16,INK,true));
-            tap(row,() -> new AlertDialog.Builder(a).setTitle(p.optString("name"))
+            tap(row,() -> new MerchDialog.Builder(a).setTitle(p.optString("name"))
                     .setItems(new String[]{"Продано на полке","Вернуть на склад"},(d,j) -> move(sh,p,balance,j==1))
                     .setNegativeButton("Отмена",null).show());
             panel.addView(row);
@@ -493,7 +485,7 @@ final class ShelvesScreen extends StoreUi {
         count.setInputType(InputType.TYPE_CLASS_NUMBER);
         EditText price=returned ? null : labeledField(form,"Цена за штуку, ₽",SupplyTable.decimal(balance.optLong("priceKop")),true);
         String operation=UUID.randomUUID().toString();
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(returned ? "Возврат на склад" : "Продажа на полке")
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle(returned ? "Возврат на склад" : "Продажа на полке")
                 .setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Далее",null).create();
         dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
             int amount;
@@ -504,7 +496,7 @@ final class ShelvesScreen extends StoreUi {
             long unit;
             try {unit=returned ? 0 : SaleBook.kopecks(value(price));}
             catch (IllegalArgumentException | ArithmeticException e) {price.setError("Проверьте цену");return;}
-            new AlertDialog.Builder(a).setTitle(returned ? "Вернуть на склад?" : "Записать продажу?")
+            new MerchDialog.Builder(a).setTitle(returned ? "Вернуть на склад?" : "Записать продажу?")
                     .setMessage(p.optString("name")+" · "+amount+" шт.\nНа полке "+n+" → "+(n-amount)+
                             (returned ? "\nНа складе "+p.optInt("stock")+" → "+((long)p.optInt("stock")+amount) :
                                     "\nВыручка "+a.money(unit/100d*amount)))

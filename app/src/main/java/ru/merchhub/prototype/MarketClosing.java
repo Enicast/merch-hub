@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.text.InputType;
 import android.view.Gravity;
@@ -146,7 +145,7 @@ final class MarketClosing extends StoreUi {
                 EditText amount=input(form,"Фактически осталось",value.getText().toString(),true);
                 amount.setInputType(InputType.TYPE_CLASS_NUMBER);
                 amount.selectAll();
-                AlertDialog dialog=new AlertDialog.Builder(a).setTitle(name).setView(form)
+                MerchDialog dialog=new MerchDialog.Builder(a).setTitle(name).setView(form)
                         .setNegativeButton("Отмена",null).setPositiveButton("Готово",null).create();
                 dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
                     try {
@@ -174,7 +173,7 @@ final class MarketClosing extends StoreUi {
     }
 
     private EditText input(LinearLayout form,String hint,String initial,boolean numeric) {
-        EditText field=new EditText(a);
+        EditText field=inputBox();
         field.setTextColor(INK);
         field.setTextSize(16);
         field.setSingleLine(true);
@@ -198,7 +197,7 @@ final class MarketClosing extends StoreUi {
             for (MarketReport.Product p:r.ranked(false))
                 metric(lines,p.name+" · "+p.quantity+" шт.",money(p.cost),INK);
             metric(lines,"Итого",money(r.cost),BLUE);
-            new AlertDialog.Builder(a).setTitle("Себестоимость").setView(scroll(lines))
+            new MerchDialog.Builder(a).setTitle("Себестоимость").setView(scroll(lines))
                     .setPositiveButton("Готово",null).show();
         });
         entry(rows,"markets",BLUE,"Аренда стола",known ? money(table) : "Укажите сумму или 0 ₽",() -> expense(-2));
@@ -232,7 +231,7 @@ final class MarketClosing extends StoreUi {
                 }
             }
             question.append("Остаток выйдет из резерва. Изменить чеки и расходы после завершения нельзя.");
-            new AlertDialog.Builder(a).setTitle("Завершить маркет?").setMessage(question)
+            new MerchDialog.Builder(a).setTitle("Завершить маркет?").setMessage(question)
                     .setNegativeButton("Назад",null).setPositiveButton("Завершить",(d,w) -> {
                         if (a.editMarket(id,(data,market) -> MarketStock.close(data,id,counts,reason,table,
                                 expenses,System.currentTimeMillis()))) next("report");
@@ -250,10 +249,10 @@ final class MarketClosing extends StoreUi {
         long value=rent ? table : previous==null ? 0 : previous.optLong("amountKop");
         EditText amount=input(form,"Сумма в рублях",value==0 && !rent ? "" :
                 BigDecimal.valueOf(value,2).stripTrailingZeros().toPlainString(),true);
-        AlertDialog.Builder builder=new AlertDialog.Builder(a).setTitle(rent ? "Аренда стола, ₽" : "Расход")
+        MerchDialog.Builder builder=new MerchDialog.Builder(a).setTitle(rent ? "Аренда стола, ₽" : "Расход")
                 .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null);
         if (previous!=null) builder.setNeutralButton("Удалить",(d,w) -> saveExpense(index,null,null));
-        AlertDialog dialog=builder.create();
+        MerchDialog dialog=builder.create();
         dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
             String title=rent ? "" : name.getText().toString().trim();
             if (!rent && title.isEmpty()) {name.setError("Укажите название");return;}

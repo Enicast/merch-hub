@@ -58,7 +58,7 @@ final class ThemeSpec {
         if (!value.matches("#[A-Fa-f0-9]{6}")) throw new IllegalArgumentException("Цвет должен быть в формате #RRGGBB");
         return 0xff000000 | Integer.parseInt(value.substring(1),16);
     }
-    private static int mix(int a,int b,int percent) {
+    static int mix(int a,int b,int percent) {
         int color=0xff000000;
         for (int shift=0;shift<=16;shift+=8) {
             int channel=((a>>shift & 255)*(100-percent)+(b>>shift & 255)*percent)/100;

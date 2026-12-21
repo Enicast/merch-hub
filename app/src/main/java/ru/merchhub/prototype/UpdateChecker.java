@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -115,7 +114,7 @@ final class UpdateChecker {
     private static void askDownload(MainActivity a,ReleaseInfo release) {
         offer=null;
         String size=String.format(new java.util.Locale("ru"),"%.1f МБ",release.size/1000000.0);
-        new AlertDialog.Builder(a).setTitle("Мерч-хаб "+release.version)
+        new MerchDialog.Builder(a).setTitle("Мерч-хаб "+release.version)
                 .setMessage("Установлена версия "+BuildConfig.VERSION_NAME+". Скачать обновление с GitHub ("+size+")? "
                         +"После проверки подписи Android попросит подтвердить установку.")
                 .setNegativeButton("Позже",null)
@@ -167,7 +166,7 @@ final class UpdateChecker {
         if (ready==null || installing) return;
         if (!ApkInstaller.permitted(a)) {
             awaitingPermission=true;
-            new AlertDialog.Builder(a).setTitle("Обновление загружено")
+            new MerchDialog.Builder(a).setTitle("Обновление загружено")
                     .setMessage("Чтобы передать проверенный APK системному установщику, «Мерч-хабу» нужно разрешение на установку приложений из этого источника. Android отдельно запросит подтверждение.")
                     .setPositiveButton("Разрешить",(d,w) -> {
                         try {

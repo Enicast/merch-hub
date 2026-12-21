@@ -17,9 +17,34 @@ final class MarketCalendar extends StoreUi {
     private final String selected;
     private final Consumer<String> choose;
     private final LinearLayout panel;
+    private final boolean picking;
+
+    static void pick(MainActivity a,String title,String initial,boolean optional,Consumer<String> save) {
+        String current=initial==null ? "" : initial;
+        String month=current.length()==10 ? current.substring(0,7) : "";
+        LinearLayout form=a.column();
+        int inset=a.dp(16);
+        form.setPadding(inset,0,inset,0);
+        MerchDialog.Builder builder=new MerchDialog.Builder(a).setTitle(title).setView(form)
+                .setNegativeButton("Отмена",null);
+        if (optional && !current.isEmpty())
+            builder.setNeutralButton("Очистить дату",(d,w) -> save.accept(""));
+        MerchDialog dialog=builder.create();
+        MarketCalendar calendar=new MarketCalendar(a,month,current,iso -> {
+            save.accept(iso);
+            dialog.dismiss();
+        },true);
+        form.addView(calendar.view());
+        dialog.show();
+    }
 
     MarketCalendar(MainActivity a,String shown,String selected,Consumer<String> choose) {
+        this(a,shown,selected,choose,false);
+    }
+
+    private MarketCalendar(MainActivity a,String shown,String selected,Consumer<String> choose,boolean picking) {
         super(a);
+        this.picking=picking;
         this.selected=selected;
         this.choose=choose;
         panel=group();
@@ -35,7 +60,7 @@ final class MarketCalendar extends StoreUi {
         panel.removeAllViews();
         pad(panel,7,9);
         String prefix=new SimpleDateFormat("yyyy-MM",Locale.US).format(month.getTime());
-        MarketsScreen.shownMonth=prefix;
+        if (!picking) MarketsScreen.shownMonth=prefix;
         int n=month.getActualMaximum(Calendar.DAY_OF_MONTH);
         int[] counts=MarketDays.counts(a.items("markets"),prefix);
         LinearLayout row=row();
@@ -74,19 +99,23 @@ final class MarketCalendar extends StoreUi {
                 cell.addView(dots);
                 cell.setContentDescription(a.day(iso)+(now ? ", сегодня" : "")+", маркетов "+counts[day]);
                 cell.setSelected(on);
-                tap(cell,() -> choose.accept(on ? "" : iso));
+                tap(cell,() -> choose.accept(on && !picking ? "" : iso));
             }
             panel.addView(days);
         }
         LinearLayout actions=row();
         actions.addView(text("●  Есть маркет",13,BLUE,true),weight());
         actions.addView(link("Сегодня",() -> choose.accept(today)));
-        if (!selected.isEmpty()) actions.addView(link("Весь месяц",() -> choose.accept("")));
+        if (!picking && !selected.isEmpty()) actions.addView(link("Весь месяц",() -> choose.accept("")));
         panel.addView(actions);
     }
 
     private void shift(int delta) {
         month.add(Calendar.MONTH,delta);
+        if (picking) {
+            draw();
+            return;
+        }
         MarketsScreen.shownMonth=new SimpleDateFormat("yyyy-MM",Locale.US).format(month.getTime());
         choose.accept("");
     }

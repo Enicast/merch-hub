@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -89,7 +88,7 @@ final class CashScreen extends StoreUi {
         actual.setHint("Можно пока не указывать");
         TextView hint=text("Сверка не меняет выручку и остатки.",14,MUTED,false);
         form.addView(hint);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Сверка наличных").setView(scroll(form))
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Сверка наличных").setView(scroll(form))
                 .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
             try {

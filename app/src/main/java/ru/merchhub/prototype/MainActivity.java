@@ -1,7 +1,6 @@
 package ru.merchhub.prototype;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import static ru.merchhub.prototype.StoreUi.*;
@@ -169,6 +168,21 @@ public class MainActivity extends Activity {
                 case "more":
                     for (int i=0;i<3;i++)canvas.drawCircle(5+i*7,12,1,stroke);
                     break;
+                case "close":line(canvas,5,5,19,19);line(canvas,19,5,5,19);break;
+                case "check":line(canvas,4,12,10,18);line(canvas,10,18,21,6);break;
+                case "pin": {
+                    Path p=new Path();p.moveTo(12,22);p.cubicTo(10,20,4,14,4,10);
+                    p.arcTo(4,2,20,18,180,180,false);p.cubicTo(20,14,14,20,12,22);
+                    canvas.drawPath(p,stroke);canvas.drawCircle(12,10,2.7f,stroke);break;
+                }
+                case "bell": {
+                    Path p=new Path();p.moveTo(3,17);p.quadTo(5.5f,14,5.5f,10);
+                    p.cubicTo(5.5f,1,18.5f,1,18.5f,10);p.quadTo(18.5f,14,21,17);
+                    p.close();canvas.drawPath(p,stroke);line(canvas,12,2,12,3);
+                    canvas.drawArc(9,16,15,22,25,130,false,stroke);break;
+                }
+                case "clock":
+                    canvas.drawCircle(12,12,9,stroke);line(canvas,12,7,12,12);line(canvas,12,12,16,14);break;
                 case "plus": line(canvas,5,12,19,12);line(canvas,12,5,12,19);break;
                 case "right":line(canvas,9,5,16,12);line(canvas,16,12,9,19);break;
                 case "back":line(canvas,15,5,8,12);line(canvas,8,12,15,19);break;
@@ -474,12 +488,12 @@ public class MainActivity extends Activity {
         field.setHint("Например, летняя коллекция");
         field.setSelection(field.length());
         field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        MerchDialog dialog = new MerchDialog.Builder(this)
                 .setTitle(create ? "Новый тег" : "Переименовать тег")
                 .setView(form).setNegativeButton("Отмена", null)
                 .setPositiveButton(create ? "Создать" : "Сохранить", null).create();
         dialog.setOnShowListener(d -> {
-            Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            Button save = dialog.getButton(MerchDialog.BUTTON_POSITIVE);
             save.setOnClickListener(v -> {
                 String name = field.getText().toString();
                 String savedId;
@@ -503,7 +517,7 @@ public class MainActivity extends Activity {
             });
             field.requestFocus();
         });
-        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.show();
     }
 
@@ -538,7 +552,7 @@ public class MainActivity extends Activity {
                     Button delete = btn("Удалить", false);
                     delete.setTextColor(ORANGE);
                     delete.setContentDescription("Удалить тег «" + name + "»");
-                    delete.setOnClickListener(v -> new AlertDialog.Builder(MainActivity.this)
+                    delete.setOnClickListener(v -> new MerchDialog.Builder(MainActivity.this)
                             .setTitle("Удалить тег «" + name + "»?")
                             .setMessage("Тег исчезнет из всех карточек. Товары и остатки сохранятся.")
                             .setNegativeButton("Отмена", null)
@@ -561,7 +575,7 @@ public class MainActivity extends Activity {
         TagList refresh = new TagList();
         add.setOnClickListener(v -> tagNameDialog(tags, null, result -> refresh.changed()));
         refresh.run();
-        new AlertDialog.Builder(this).setTitle("Теги каталога").setView(scroll(body))
+        new MerchDialog.Builder(this).setTitle("Теги каталога").setView(scroll(body))
                 .setMessage("Нажмите на название, чтобы изменить его.")
                 .setPositiveButton("Готово", null).show();
     }
@@ -605,7 +619,7 @@ public class MainActivity extends Activity {
         Set<String> selected=draft.selection(p);
         LinearLayout form=page();
         productTagPicker(form,draft,selected);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(p.optString("name"))
+        MerchDialog dialog=new MerchDialog.Builder(this).setTitle(p.optString("name"))
                 .setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
             ProductTags previous=tags;
@@ -633,7 +647,11 @@ public class MainActivity extends Activity {
     }
 
     boolean changeStock(JSONObject product,int delta){int value=product.optInt("stock",0);if((delta<0&&free(product)<=0)||(delta>0&&value==Integer.MAX_VALUE))return false;try{SaleBook.stock(product,value+delta);persist();return true;}catch(JSONException e){Toast.makeText(this,"Не удалось изменить остаток",Toast.LENGTH_LONG).show();return false;}}
-    private EditText input(LinearLayout form,String label,String value,boolean numeric,boolean integer){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);e.setTextColor(INK);e.setTextSize(16);if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|(integer?0:android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL));form.addView(e);return e;}
+    private EditText input(LinearLayout form,String label,String value,boolean numeric,boolean integer) {
+        EditText field=ui.labeledField(form,label,value,numeric);
+        if (numeric && integer) field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        return field;
+    }
     private Spinner pick(LinearLayout form,String label,String[] options,String value){TextView t=text(label,14,INK,true);t.setPadding(0,dp(12),0,dp(2));form.addView(t);Spinner e=new Spinner(this);e.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));for(int i=0;i<options.length;i++)if(options[i].equals(value))e.setSelection(i);form.addView(e);return e;}
     void productDialog(JSONObject existing, Runnable onSave){
         JSONObject x=existing==null?obj("id",id(),"status","В наличии","cost",0,"price",0,"stock",0):existing;
@@ -651,9 +669,9 @@ public class MainActivity extends Activity {
         productTagPicker(form, draft, selected);
         EditText cost=input(form,"Себестоимость, ₽",x.optString("cost","0"),true,false),price=input(form,"Цена продажи, ₽",x.optString("price","0"),true,false),stock=input(form,"Остаток, шт.",x.optString("stock","0"),true,true);
         Spinner status=pick(form,"Статус",new String[]{"В производстве","В наличии","Закончилось","Снято"},s(x,"status"));
-        AlertDialog dlg=new AlertDialog.Builder(this).setTitle(existing==null?"Новый товар":"Редактирование товара").setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
+        MerchDialog dlg=new MerchDialog.Builder(this).setTitle(existing==null?"Новый товар":"Редактирование товара").setView(scroll(form)).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dlg.setOnDismissListener(d->{photoResult=null;if(!saved[0]&&!chosenPhoto[0].equals(initialPhoto)){File f=productPhotoFile(chosenPhoto[0]);if(f!=null)f.delete();}});
-        dlg.setOnShowListener(v->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
+        dlg.setOnShowListener(v->dlg.getButton(MerchDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
             String nm=name.getText().toString().trim();if(nm.isEmpty()){name.setError("Введите название");return;}double c=Double.parseDouble(cost.getText().toString().replace(',','.')), pr=Double.parseDouble(price.getText().toString().replace(',','.'));int st=Integer.parseInt(stock.getText().toString());if(!Double.isFinite(c)||!Double.isFinite(pr)||c<0||pr<0||st<0)throw new NumberFormatException();
             int held=MarketStock.allReserved(data,x.optString("id"),null,null);
             if(st<held || (held>0 && "Снято".equals(status.getSelectedItem()))) {

@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -37,7 +36,7 @@ final class TodayScreen extends StoreUi {
     int mode() { return Math.max(0,Math.min(2,preferences.getInt("chart",0))); }
 
     void chooseChart(String page) {
-        new AlertDialog.Builder(a).setTitle("График на главной")
+        new MerchDialog.Builder(a).setTitle("График на главной")
                 .setSingleChoiceItems(MODES,mode(),(dialog,index) -> {
                     preferences.edit().putInt("chart",index).apply();
                     dialog.dismiss();
@@ -46,14 +45,14 @@ final class TodayScreen extends StoreUi {
     }
 
     void rename(String page) {
-        EditText name = new EditText(a);
+        EditText name = inputBox();
         name.setSingleLine(true);
         name.setText(a.shopName());
         name.selectAll();
         LinearLayout form = column();
         pad(form,22,12);
         form.addView(name);
-        new AlertDialog.Builder(a).setTitle("Название").setView(form)
+        new MerchDialog.Builder(a).setTitle("Название").setView(form)
                 .setPositiveButton("Сохранить",(d,i) -> {
                     String value = name.getText().toString().trim();
                     if (value.isEmpty()) {toast("Название осталось прежним");return;}
@@ -217,7 +216,7 @@ final class TodayScreen extends StoreUi {
                 JSONObject note = notes.optJSONObject(j);
                 if (note==null || note.optBoolean("done")) continue;
                 tasks.add(new Task("calendar",BLUE,note.optString("text"),name,"",() ->
-                        new AlertDialog.Builder(a).setTitle(note.optString("text"))
+                        new MerchDialog.Builder(a).setTitle(note.optString("text"))
                             .setPositiveButton("Выполнено",(d,b) -> {
                                 try {note.put("done",true);a.persist();a.showPage("home");}
                                 catch (JSONException ex) {toast("Не удалось сохранить пометку");}

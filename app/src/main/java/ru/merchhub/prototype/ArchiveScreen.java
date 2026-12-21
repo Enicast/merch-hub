@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -35,7 +34,7 @@ final class ArchiveScreen extends StoreUi {
         String id=item.optString("id");
         String note=archived ? "Запись снова появится в списке." :
                 "Запись можно будет восстановить через «Ещё» → «Архив». Остатки и действующие резервы сохранятся.";
-        new AlertDialog.Builder(a).setTitle(label(kind,item)).setMessage(note)
+        new MerchDialog.Builder(a).setTitle(label(kind,item)).setMessage(note)
                 .setNegativeButton("Отмена",null)
                 .setPositiveButton(archived ? "Восстановить" : "В архив",(d,w) -> {
                     if (a.editStore(data -> Archive.change(data,kind,parent,id,false,!archived))) {
@@ -44,7 +43,7 @@ final class ArchiveScreen extends StoreUi {
                     }
                 })
                 .setNeutralButton("Удалить навсегда",(d,w) ->
-                        new AlertDialog.Builder(a).setTitle("Удалить "+Archive.noun(kind)+" навсегда?")
+                        new MerchDialog.Builder(a).setTitle("Удалить "+Archive.noun(kind)+" навсегда?")
                                 .setMessage(label(kind,item)+"\n\n"+Archive.warning(kind,item))
                                 .setNegativeButton("Отмена",null)
                                 .setPositiveButton("Удалить",(confirm,which) -> {

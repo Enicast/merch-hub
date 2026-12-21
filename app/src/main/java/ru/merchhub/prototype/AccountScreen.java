@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.view.Gravity;
 import android.view.View;
@@ -99,9 +98,13 @@ final class AccountScreen extends StoreUi {
     private void edit(String key,String title) {
         LinearLayout form=column();
         pad(form,22,10);
-        EditText field=labeledField(form,title,profile.getString(key,""),false);
+        EditText field=inputBox();
+        field.setSingleLine(true);
+        field.setContentDescription(title);
+        field.setText(profile.getString(key,""));
+        form.addView(field);
         field.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(60) });
-        new AlertDialog.Builder(a).setView(form).setPositiveButton("Сохранить",(d,w) -> {
+        new MerchDialog.Builder(a).setTitle(title).setView(form).setPositiveButton("Сохранить",(d,w) -> {
             String value=field.getText().toString().trim();
             profile.edit().putString(key,value.isEmpty() ? null : value).apply();
             a.showPage("account");

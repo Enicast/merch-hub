@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.TimePickerDialog;
 import android.os.Bundle;
@@ -244,7 +243,7 @@ final class MarketMode extends StoreUi {
             if (held) {
                 String when=a.dateAfter(0).equals(m.optString("date")) ? "" :
                         "Дата в карточке "+a.day(m.optString("date"))+". Продажи будут записаны сегодняшним числом. ";
-                new AlertDialog.Builder(a).setTitle("Начать маркет?")
+                new MerchDialog.Builder(a).setTitle("Начать маркет?")
                         .setMessage(when+"После старта изменить список товаров будет нельзя.")
                         .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w) -> {
                             if (a.editMarket(id,(data,x) -> MarketStock.start(data,id,System.currentTimeMillis()))) go("sell");
@@ -290,7 +289,7 @@ final class MarketMode extends StoreUi {
             items.addView(item);
         }
         page.addView(link("Изменить состав",edit),size(FULL,FIT));
-        if (held) page.addView(link("Снять резерв",() -> new AlertDialog.Builder(a)
+        if (held) page.addView(link("Снять резерв",() -> new MerchDialog.Builder(a)
                 .setTitle("Снять резерв?").setMessage("Товары станут доступны. Список останется в черновиках.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Снять",(d,w) -> {
                     if (a.editMarket(id,(data,x) -> MarketStock.release(x))) go("pack");
@@ -333,7 +332,7 @@ final class MarketMode extends StoreUi {
         JSONArray carts=MarketDrafts.list(m);
         LinearLayout rows=column();
         pad(rows,18,8);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Отложенные чеки")
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Отложенные чеки")
                 .setView(scroll(rows)).setNegativeButton("Готово",null).create();
         rows.addView(text("Оплатите или удалите отложенные чеки перед закрытием маркета. Они не списывают товар.",14,MUTED,false));
         for (int i=0;i<carts.length();i++) {
@@ -353,7 +352,7 @@ final class MarketMode extends StoreUi {
                 dialog.dismiss();
                 sale.resumeCart(draft);
             });
-            card.addView(link("Удалить",() -> new AlertDialog.Builder(a).setTitle("Удалить отложенный чек?")
+            card.addView(link("Удалить",() -> new MerchDialog.Builder(a).setTitle("Удалить отложенный чек?")
                     .setMessage(title).setNegativeButton("Нет",null).setPositiveButton("Удалить",(d,w) -> {
                         if (sale.hasItems()) {toast("Сначала закройте текущий чек");return;}
                         if (a.editMarket(id,(data,store) -> MarketDrafts.remove(store,draft.optString("id")))) {
@@ -374,7 +373,7 @@ final class MarketMode extends StoreUi {
         choices.add("Помощники и чат");
         JSONObject latest=report.checks.isEmpty() ? null : report.checks.get(report.checks.size()-1);
         if (latest!=null) choices.add("Отменить последний чек № "+latest.optInt("number")+" · "+a.money(latest.optLong("totalKop")/100d));
-        new AlertDialog.Builder(a).setTitle(m.optString("name")).setItems(choices.toArray(new String[0]),(dialog,index) -> {
+        new MerchDialog.Builder(a).setTitle(m.optString("name")).setItems(choices.toArray(new String[0]),(dialog,index) -> {
             if (index==0) {
                 prefs.edit().putBoolean("marketAwake",!awake).apply();
                 go(screen);
@@ -620,7 +619,7 @@ final class MarketMode extends StoreUi {
 
     private void refund(JSONObject check,Dialog dialog) {
         if (sale.hasItems()) {toast("Сначала завершите открытый чек");return;}
-        new AlertDialog.Builder(a).setTitle("Отменить чек № "+check.optInt("number")+"?")
+        new MerchDialog.Builder(a).setTitle("Отменить чек № "+check.optInt("number")+"?")
                 .setMessage("Товары вернутся в остаток маркета. Выручка уменьшится на "+
                         a.money(check.optLong("totalKop")/100d)+". Деньги покупателю верните отдельно.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Вернуть",(d,w) -> {

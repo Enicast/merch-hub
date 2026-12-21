@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
@@ -111,7 +110,7 @@ final class SupplyScreen extends StoreUi {
                 return;
             }
             if (!picked.isEmpty() && editsPending()) {
-                new AlertDialog.Builder(a).setTitle("Сохранить черновик?")
+                new MerchDialog.Builder(a).setTitle("Сохранить черновик?")
                         .setMessage("Сохранённый список можно продолжить в разделе «Поставки».")
                         .setNegativeButton("Не сохранять",(d,w) -> leave())
                         .setPositiveButton("Сохранить",(d,w) -> saveDraft()).show();
@@ -134,7 +133,7 @@ final class SupplyScreen extends StoreUi {
     }
 
     private void discard(Runnable action) {
-        new AlertDialog.Builder(a).setTitle("Оставить прежний резерв?")
+        new MerchDialog.Builder(a).setTitle("Оставить прежний резерв?")
                 .setMessage("Новые количества и цены ещё не применены.")
                 .setNegativeButton("Продолжить правку",null).setPositiveButton("Оставить прежний",(d,w) -> action.run()).show();
     }
@@ -190,7 +189,7 @@ final class SupplyScreen extends StoreUi {
     private void menu() {
         String[] options=reserved() ? new String[]{"Изменить состав","Продолжить позже","Снять резерв","Отменить поставку"} :
                 new String[]{"Изменить состав","Продолжить позже","Отменить поставку"};
-        new AlertDialog.Builder(a).setTitle("Поставка № "+supply().optInt("number"))
+        new MerchDialog.Builder(a).setTitle("Поставка № "+supply().optInt("number"))
                 .setItems(options,(dialog,index) -> {
                     if (index==0) go("pick");
                     else if (index==1 && reserved() && editsPending()) discard(this::leave);
@@ -200,7 +199,7 @@ final class SupplyScreen extends StoreUi {
     }
 
     private void release(boolean cancel) {
-        new AlertDialog.Builder(a).setTitle(cancel ? "Отменить поставку?" : "Снять резерв?")
+        new MerchDialog.Builder(a).setTitle(cancel ? "Отменить поставку?" : "Снять резерв?")
                 .setMessage(cancel ? "Список останется в истории. Товары освободятся." :
                         "Состав сохранится в черновике, отметки упаковки сбросятся.")
                 .setNegativeButton("Назад",null).setPositiveButton("Подтвердить",(d,w) -> {
@@ -280,7 +279,7 @@ final class SupplyScreen extends StoreUi {
         LinearLayout form=page();
         EditText amount=labeledField(form,"Цена полки за штуку, ₽",SupplyTable.decimal(line.optLong("priceKop")),true);
         form.addView(text("После резервирования эта цена будет предложена для следующих поставок на эту полку.",14,MUTED,false));
-        AlertDialog d=new AlertDialog.Builder(a).setTitle(line.optString("shelfName")).setView(scroll(form))
+        MerchDialog d=new MerchDialog.Builder(a).setTitle(line.optString("shelfName")).setView(scroll(form))
                 .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         d.setOnShowListener(dialog -> d.getButton(-1).setOnClickListener(v -> {
             try {
@@ -389,7 +388,7 @@ final class SupplyScreen extends StoreUi {
                 new String[]{before+" шт.",(before+n)+" шт."}));
         gap(page,12);
         page.addView(text("Подтвердите, когда полка примет товар. Со склада будет списано "+n+" шт.",15,MUTED,false));
-        footer.addView(button("Подтвердить передачу",true,() -> new AlertDialog.Builder(a)
+        footer.addView(button("Подтвердить передачу",true,() -> new MerchDialog.Builder(a)
                 .setTitle("Полка приняла товар?")
                 .setMessage(sh.optString("name")+" · "+quantities(lines)+"\nОстаток на полке "+before+" → "+(before+n)+" шт.")
                 .setNegativeButton("Назад",null).setPositiveButton("Передано",(d,w) -> {

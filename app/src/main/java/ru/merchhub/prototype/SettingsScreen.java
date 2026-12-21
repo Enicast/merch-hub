@@ -1,6 +1,5 @@
 package ru.merchhub.prototype;
 
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -54,7 +53,7 @@ final class SettingsScreen extends StoreUi {
     }
 
     private void select(String title,String key,String[] labels,int current) {
-        new AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(labels,current,(d,i) -> {
+        new MerchDialog.Builder(a).setTitle(title).setSingleChoiceItems(labels,current,(d,i) -> {
             prefs.edit().putInt(key,i).putBoolean("useCustom",false).apply();
             d.dismiss();
             a.recreate();
@@ -64,7 +63,7 @@ final class SettingsScreen extends StoreUi {
     private void files(ThemeSpec custom) {
         String[] options=custom==null ? new String[]{"Загрузить из файла","Сохранить текущую тему"}
                 : new String[]{"Загрузить из файла","Сохранить текущую тему","Применить «"+custom.name+"»"};
-        new AlertDialog.Builder(a).setTitle("Своя тема").setItems(options,(dialog,i) -> {
+        new MerchDialog.Builder(a).setTitle("Своя тема").setItems(options,(dialog,i) -> {
             if (i<2) Themes.picker(a,i==0 ? Themes.IMPORT : Themes.EXPORT);
             else {
                 prefs.edit().putBoolean("useCustom",true).apply();
