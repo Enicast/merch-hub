@@ -190,6 +190,44 @@ class TeamTest(unittest.TestCase):
         guest=self.modern()
         self.assertNotIn("transfer",self.request("GET",self.url+"state/0",token=guest))
 
+    def test_android_photo_flag_needs_matching_image(self):
+        self.item["photo"]=True
+        self.start["version"]=2
+        self.request("POST",self.url+"open",self.start,self.owner,400)
+        self.start["photos"]={"p":"not an image"}
+        self.request("POST",self.url+"open",self.start,self.owner,400)
+        self.start["photos"]={"p":"/9j/2Q=="}
+        self.item["cost"]=12
+        self.request("POST",self.url+"open",self.start,self.owner,400)
+        del self.item["cost"]
+        self.request("POST",self.url+"open",self.start,self.owner)
+        self.assertTrue(self.request("GET",self.url+"state/0",token=self.owner)["items"][0]["photo"])
+
+    def test_owner_restock_keeps_photo_order_sales_and_retries(self):
+        guest=self.modern()
+        path=self.url+"restock"
+        new={"id":"a","priceKop":50,"name":"Значок","quantity":2}
+        batch={"items":[self.item,new],"photos":{"a":"/9j/2Q=="}}
+        self.request("POST",path,batch,guest,403)
+        self.request("POST",path,{"items":[new,new]},self.owner,400)
+        self.request("POST",path,{"items":[new,{**self.item,"priceKop":99}]},self.owner,409)
+        self.assertEqual(1,len(self.request("GET",self.url+"state/0",token=guest)["items"]))
+        self.request("POST",self.url+"sale",self.cart,guest)
+        self.request("POST",path,batch,self.owner)
+        self.request("POST",self.url+"sale",{**self.cart,"request":"second",
+                     "cart":[{"id":"a","priceKop":50,"quantity":2}]},self.owner)
+        self.request("POST",path,batch,self.owner)
+        self.request("POST",path,{"items":[{**new,"quantity":4}]},self.owner)
+        self.request("POST",path,batch,self.owner)
+        state=self.request("GET",self.url+"state/0",token=guest)
+        self.assertEqual([("p",6),("a",2)],[(p["id"],p["quantity"]) for p in state["items"]])
+        self.assertTrue(state["items"][1]["photo"])
+        self.assertTrue(all(not set(p).intersection({"added","initial","position"}) for p in state["items"]))
+        self.assertEqual(1,len(state["deals"]))
+        owner=self.request("GET",self.url+"state/0",token=self.owner)
+        self.assertEqual(4,owner["items"][1]["added"])
+        self.assertEqual(2,owner["last"])
+
     def test_scoped_photos_and_discount_enforced(self):
         guest=self.modern()
         state=self.request("GET",self.url+"state/0",token=guest)

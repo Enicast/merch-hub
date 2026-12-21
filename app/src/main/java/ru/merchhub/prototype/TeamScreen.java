@@ -1,8 +1,6 @@
 package ru.merchhub.prototype;
 
-import android.view.Gravity;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -66,6 +64,10 @@ final class TeamScreen extends StoreUi {
         name.addView(indicator);
         tap(name,() -> a.team.refresh(room,market));
         head.addView(name,weight());
+        if (owner) {
+            gap(head,6);
+            head.addView(teamButton("Код маркета",this::invite));
+        }
         root.addView(head);
         warning=row();
         warning.setBackground(a.shape(CARD,0,12));
@@ -163,6 +165,7 @@ final class TeamScreen extends StoreUi {
         label.setText(state.optString("name"));
         int n=pending.length();
         String hint=(owner ? "Автор" : "Помощник")+"  ·  "+(n==0 ? "Очередь пуста" : "К отправке · "+n);
+        if (owner && TeamStock.waiting(state)) hint="Синхронизация товаров…";
         indicator.setText(hint);
         indicator.setTextColor(n==0 ? MUTED : ORANGE);
         warning.removeAllViews();
@@ -450,6 +453,12 @@ final class TeamScreen extends StoreUi {
     }
 
     private void team(JSONObject state,JSONArray pending,boolean closing) {
+        if (owner && !closing) {
+            content.addView(teamButton("Код маркета",this::invite),size(FULL,FIT));
+            gap(content,8);
+            content.addView(button("Добавить товары",false,this::restock),size(FULL,FIT));
+            gap(content,8);
+        }
         content.addView(button("Обновить сейчас",false,() -> a.team.refresh(room,market)),size(FULL,FIT));
         gap(content,12);
         content.addView(text("Продажи записываются на телефоне. Держите приложение открытым для обмена чеками. Перед выходом проверьте очередь.",14,MUTED,false));
@@ -513,8 +522,6 @@ final class TeamScreen extends StoreUi {
         }
         content.addView(people);
         gap(content,10);
-        if (!closing) content.addView(button("Пригласить помощника",true,() ->
-                action("invite",new JSONObject(),this::invite)),size(FULL,FIT));
         gap(content,8);
         content.addView(button(closing ? "Повторить завершение" : "Завершить совместную работу",false,() -> {
             if (!ready()) return;
@@ -547,6 +554,9 @@ final class TeamScreen extends StoreUi {
             drafts();
             return false;
         }
+        if (owner && TeamStock.waiting(log.optJSONObject("state"))) {
+            toast("Дождитесь отправки добавленных товаров");return false;
+        }
         if (log.optJSONArray("pending").length()>0) {
             toast("Дождитесь отправки всех чеков");return false;
         }
@@ -559,20 +569,16 @@ final class TeamScreen extends StoreUi {
         a.showPage("more");
     }
 
-    private void invite(JSONObject info) {
-        String value=info.optString("code");
-        if (value.length()!=12) return;
-        LinearLayout body=column();
-        pad(body,20,14);
-        body.addView(text("На телефоне помощника откройте «Ещё» → «Я помощник». Один код на одного человека, действует 5 минут.",16,INK,false));
-        TextView pin=text(value.substring(0,4)+" "+value.substring(4,8)+" "+value.substring(8),23,BLUE,true);
-        pin.setGravity(Gravity.CENTER);
-        pad(pin,0,14);
-        body.addView(pin);
-        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Код маркета").setView(body)
-                .setPositiveButton("Готово",null).create();
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.show();
+    private void invite() {
+        if (owner && !busy) new MarketInvite(a,market).show();
+    }
+
+    private void restock() {
+        if (!owner || busy) return;
+        new CatalogScreen(a,null).replenish(SaleBook.find(a.items("markets"),market),() -> {
+            render();
+            a.team.refresh(room,market);
+        });
     }
 
     boolean sharedPickup(String key,Runnable confirmed) {

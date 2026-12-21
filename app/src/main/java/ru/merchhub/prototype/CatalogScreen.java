@@ -52,6 +52,7 @@ final class CatalogScreen extends StoreUi {
     private int available(JSONObject p) {
         if (marketSale!=null) return marketSale.available(p);
         if (picking() && "Снято".equals(p.optString("status"))) return 0;
+        if (replenishing) return a.free(p);
         return a.free(p,event==null ? null : event.optString("id"),supplyId);
     }
 
@@ -65,10 +66,26 @@ final class CatalogScreen extends StoreUi {
         return create();
     }
 
+    private boolean replenishing;
+    private Runnable onAdded;
+
+    void replenish(JSONObject m,Runnable done) {
+        if (m==null || !MarketStock.live(m)) {toast("Маркет недоступен");return;}
+        if (m.has("teamId")) {
+            JSONObject log=a.team.read(m.optString("teamId"));
+            if (log==null || log.optBoolean("closing") || log.optJSONObject("state").optInt("version")!=2) {
+                toast("Проверьте состояние совместной кассы");return;
+            }
+        }
+        replenishing=true;
+        onAdded=done;
+        prepare(m);
+    }
+
     void prepare(JSONObject m) {
         event=m;
         JSONArray list=MarketStock.goods(m);
-        for (int i=0;i<list.length();i++) {
+        for (int i=0;!replenishing && i<list.length();i++) {
             JSONObject item=list.optJSONObject(i);
             quantities.put(item.optString("id"),item.optInt("quantity"));
         }
@@ -77,7 +94,16 @@ final class CatalogScreen extends StoreUi {
         boolean held=MarketStock.held(m);
         String id=m.optString("id");
         java.util.function.Consumer<Boolean> save=reserve -> {
-            if (a.editMarket(id,(data,market) -> MarketStock.select(data,id,quantities,reserve))) {
+            if (replenishing) {
+                if (a.editMarket(id,(data,market) -> {
+                    MarketStock.ensure(m.optString("teamId").equals(market.optString("teamId")),"Состав команды изменился");
+                    MarketStock.add(data,id,quantities);
+                })) {
+                    modal.dismiss();
+                    onAdded.run();
+                    toast(m.has("teamId") ? "Добавлено. Помощники увидят товары после синхронизации" : "Товары добавлены на маркет");
+                }
+            } else if (a.editMarket(id,(data,market) -> MarketStock.select(data,id,quantities,reserve))) {
                 modal.dismiss();
                 a.market.open(id,"pack");
             }
@@ -136,7 +162,7 @@ final class CatalogScreen extends StoreUi {
         if (preparing()) {
             selectedTotal.setText("Выбрано "+quantities.size()+" поз.  ·  "+count+" шт.");
             if (pickedFilter!=null) pickedFilter.setText("Выбрано "+quantities.size());
-            preview.setText(MarketStock.held(event) ? "Обновить резерв" : "Зарезервировать");
+            preview.setText(replenishing ? "Добавить на маркет" : MarketStock.held(event) ? "Обновить резерв" : "Зарезервировать");
         } else preview.setText("Проверить · "+count+" шт.");
         preview.setEnabled(count>0);
         preview.setAlpha(count>0?1f:.45f);
@@ -234,7 +260,11 @@ final class CatalogScreen extends StoreUi {
         else if (shelf!=null) page.addView(text("Новая поставка",29,INK,true));
         else if (!picking()) page.addView(tabHeading("Каталог",circle("plus","Добавить товар",true,
                 () -> a.productDialog(null,refresh))));
-        else {
+        else if (replenishing) {
+            page.addView(tabHeading("Добавить товары",circle("plus","Создать товар",true,
+                    () -> a.productDialog(null,refresh))));
+            page.addView(text("Выберите, сколько добавить из свободного остатка.",14,MUTED,false));
+        } else {
             page.addView(text("Что взять",25,INK,true));
             page.addView(limit(text(event.optString("name"),14,MUTED,false),1));
         }
@@ -469,6 +499,10 @@ final class CatalogScreen extends StoreUi {
                 label.addView(limit(text(product.optString("name"),16,INK,true),2));
                 int available=available(product);
                 label.addView(text("Доступно "+available,13,available==0 ? ORANGE : MUTED,false));
+                if (replenishing) {
+                    int here=MarketStock.remaining(SaleBook.find(MarketStock.goods(event),product.optString("id")));
+                    if (here>0) label.addView(text("На маркете "+here,13,BLUE,false));
+                }
                 item.addView(label,weight());
                 gap(item,4);
                 if (a.getResources().getConfiguration().screenWidthDp>=350) {

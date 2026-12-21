@@ -195,7 +195,9 @@ final class CloudScreen extends StoreUi {
         value.setTypeface(android.graphics.Typeface.MONOSPACE);
         value.setGravity(Gravity.CENTER);
         pad(value,0,15);
+        copyCode(value);
         box.addView(value);
+        box.addView(text("Удерживайте код, чтобы скопировать.",13,MUTED,false));
         box.addView(text("/register".equals(path) ? "Подтвердите создание аккаунта после записи кода." :
                 "Прежний резервный код перестанет действовать."+
                 ("/recover".equals(path) ? " Все другие устройства будут отключены." : ""),14,MUTED,false));
@@ -265,7 +267,9 @@ final class CloudScreen extends StoreUi {
         TextView pin=text(info.optString("code"),28,BLUE,true);
         pin.setGravity(Gravity.CENTER);
         pad(pin,0,16);
+        copyCode(pin);
         body.addView(pin);
+        body.addView(text("Удерживайте код, чтобы скопировать.",13,MUTED,false));
         TextView time=text("",14,MUTED,false);
         body.addView(time);
         MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Добавить устройство").setView(body)

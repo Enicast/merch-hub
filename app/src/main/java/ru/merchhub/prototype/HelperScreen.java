@@ -26,7 +26,11 @@ final class HelperScreen extends StoreUi {
         LinearLayout page=page();
         page.addView(heading("Я помощник",a::onBackPressed,null));
         gap(page,14);
-        page.addView(text("Попросите автора открыть иконку команды на маркете и показать код. Регистрация не нужна.",15,MUTED,false));
+        page.addView(text("Введите одноразовый код с телефона автора. Для входа нужен интернет. Регистрация не нужна.",15,MUTED,false));
+        page.addView(link("Где взять код маркета?",() -> new MerchDialog.Builder(a)
+                .setTitle("Как получить код")
+                .setMessage("1. Автор открывает «Маркеты» и начинает маркет после сборки.\n\n2. В кассе автор нажимает «Код маркета» → «Создать код».\n\n3. Введите полученные 12 знаков в течение 5 минут. Для каждого помощника нужен отдельный код.")
+                .setPositiveButton("Понятно",null).show()));
         gap(page,12);
         LinearLayout panel=group();
         pad(panel,14,12);
@@ -43,9 +47,9 @@ final class HelperScreen extends StoreUi {
             if (who.isEmpty() || who.length()>32 || !value.matches("[2-9A-HJ-NP-Z]{12}")) {
                 toast("Укажите имя до 32 знаков и код из 12 знаков");return;
             }
-            code.setText("");
             waitFor(() -> HubApi.call(null,"POST","/assist",new JSONObject().put("name",who).put("code",value).put("version",2)),
                     response -> {
+                        code.setText("");
                         String id=response.getString("room");
                         if (!a.team.helper().isEmpty() && !id.equals(a.team.helper())) {
                             release(response);
@@ -78,36 +82,6 @@ final class HelperScreen extends StoreUi {
         },"leave-market").start();
     }
 
-    void start(JSONObject market) {
-        if (!new CloudSession(a).present()) {
-            new MerchDialog.Builder(a).setTitle("Войдите как автор")
-                    .setMessage("Для приглашения помощника нужен аккаунт. После входа вернитесь к этому маркету.")
-                    .setPositiveButton("Открыть вход",(d,w) -> a.showPage("cloud"))
-                    .setNegativeButton("Назад",null).show();
-            return;
-        }
-        Transfer recipient=new TransferUi(a).active();
-        String pay=recipient==null ? "" : " Участники получат ваши реквизиты для QR до конца смены · "+
-                recipient.bank+", "+recipient.number()+", "+recipient.name+".";
-        new MerchDialog.Builder(a).setTitle("Совместные продажи")
-                .setMessage("Помощник получит фото, названия, цены, зоны, акции и остатки этого маркета. На сервер также отправятся номера и статусы скетчей для выдачи."+pay+" Для начала нужна сеть.\n\nДальше оба телефона смогут продавать офлайн. Перед завершением дождитесь отправки всех чеков. Отложенные чеки хранятся на том телефоне, где их создали. Изменение цен и возвраты доступны в обычном режиме.")
-                .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w) -> {
-                    String id=TeamSales.id(), key=market.optString("id");
-                    try {
-                        org.json.JSONArray files=new org.json.JSONArray();
-                        JSONObject payload=TeamSales.open(a,market,files);
-                        waitFor(() -> HubApi.call(a.team.token(false),"POST","/teams/"+id+"/open",TeamPhotos.upload(a,payload,files)),response -> {
-                            if (a.market.current()!=market) {toast("Откройте маркет ещё раз");return;}
-                            a.team.init(id,payload);
-                            if (a.editMarket(key,(data,m) -> {
-                                MarketStock.ensure(MarketStock.live(m) && !m.has("teamId"),"Маркет недоступен");
-                                m.put("teamId",id).put("teamSeq",0);
-                            })) a.market.go("sell");
-                        },"Войдите заново в свой аккаунт");
-                    } catch (Exception problem) {toast("Проверьте товары и цены маркета");}
-                }).show();
-    }
-
     private interface Call { JSONObject run() throws Exception; }
     private interface Action { void run(JSONObject result) throws Exception; }
 
@@ -125,8 +99,11 @@ final class HelperScreen extends StoreUi {
                 a.runOnUiThread(() -> {
                     if (a.isDestroyed() || a.isFinishing()) return;
                     loading.dismiss();
-                    toast(ex instanceof HubApi.Error && ((HubApi.Error)ex).status==401 ? unauthorized :
-                            ex instanceof java.io.IOException ? "Для подключения проверьте сеть и код" : "Проверьте вход и данные маркета");
+                    if (ex instanceof HubApi.Error) {
+                        int status=((HubApi.Error)ex).status;
+                        toast(status==401 || status==400 ? unauthorized : status==429 ?
+                                "Много попыток. Попробуйте позже" : "Сервер не смог подключить вас к маркету");
+                    } else toast("Нет связи с сервером. Проверьте интернет и повторите вход");
                 });
             }
         },"connect-market").start();

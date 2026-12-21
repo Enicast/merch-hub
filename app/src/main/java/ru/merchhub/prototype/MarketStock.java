@@ -94,6 +94,47 @@ final class MarketStock {
         m.put("goods",next).put("marketState",reserve ? RESERVED : DRAFT);
     }
 
+    /** Add only free units. Never reconstruct a live list or reset its sales. */
+    static void add(JSONObject data,String id,Map<String,Integer> extra) throws JSONException {
+        JSONObject market=require(data,id);
+        ensure(live(market) && !extra.isEmpty(),"Выберите товары для действующего маркета");
+        JSONArray lines=market.getJSONArray("goods");
+        for (Map.Entry<String,Integer> entry:extra.entrySet()) {
+            String key=entry.getKey();
+            int n=entry.getValue();
+            JSONObject p=SaleBook.find(data.getJSONArray("products"),key);
+            ensure(SaleBook.available(p) && n>0,"Товар недоступен");
+            int left=free(data,p,null,null);
+            ensure(n<=left,p.optString("name")+" · свободно "+left+" шт.");
+            JSONObject line=SaleBook.find(lines,key);
+            if (line==null) {
+                line=new JSONObject().put("id",key).put("name",p.optString("name"))
+                        .put("photoFile",p.optString("photoFile")).put("sold",0).put("packed",true);
+                lines.put(line);
+            }
+            int previous=line.optInt("quantity");
+            int next=Math.addExact(previous,n);
+            if (market.has("teamId")) {
+                ensure(lines.length()<=1000 && next<=1000000,"Превышен лимит совместной кассы");
+                TeamStock.record(market,line,p,n);
+            }
+            // Concurrent offline receipts above the allocation were counted but not deducted.
+            int deficit=Math.max(0,line.optInt("sold")-previous);
+            if (deficit>0) SaleBook.stock(p,p.getInt("stock")-Math.min(n,deficit));
+            line.put("quantity",next);
+        }
+        if (market.has("teamId")) {
+            long total=0;
+            for (int i=0;i<lines.length();i++) {
+                JSONObject line=lines.getJSONObject(i);
+                JSONObject product=SaleBook.find(data.getJSONArray("products"),line.getString("id"));
+                total=Math.addExact(total,Math.multiplyExact(SaleBook.unitPrice(product),(long)remaining(line)));
+            }
+            ensure(total<=1000000000000000L,"Сумма превышает лимит совместной кассы");
+        }
+        MarketOffers.validate(market,data.getJSONArray("products"));
+    }
+
     static void release(JSONObject m) throws JSONException {
         ensure(RESERVED.equals(phase(m)),"Резерв уже изменён");
         m.put("marketState",DRAFT);

@@ -13,6 +13,31 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TransferTest {
+    @Test public void nationalPhonePasteTypeAndEdit() {
+        String expected="(900) 000-00-00";
+        for (String input:new String[]{"9000000000","+7 "+expected,"89000000000","79000000000"}) {
+            MobileNumber result=MobileNumber.edit("",input,0,0,input.length(),0);
+            assertEquals(expected,result.text);
+            assertEquals(expected.length(),result.cursor);
+            assertEquals("79000000000",new Transfer(result.text,Transfer.T,"Тест").phone);
+        }
+        String v="";
+        for (char digit:"89000000000".toCharArray())
+            v=MobileNumber.edit(v,v+digit,v.length(),0,1,v.length()).text;
+        assertEquals(expected,v);
+        assertEquals(v,MobileNumber.edit(v,v+"1",v.length(),0,1,v.length()).text);
+        MobileNumber mid=MobileNumber.edit(v,"(910) 000-00-00",2,1,1,2);
+        assertEquals(3,mid.cursor);
+        assertEquals("(910) 000-00-00",mid.text);
+        assertEquals(8,MobileNumber.edit(v,"(900) 00000-00",9,1,0,10).cursor);
+        assertEquals(9,MobileNumber.edit(v,"(900) 00000-00",9,1,0,9).cursor);
+        while (!v.isEmpty()) {
+            int n=v.length();
+            v=MobileNumber.edit(v,v.substring(0,n-1),n-1,1,0,n).text;
+            assertTrue(v.length()<n);
+        }
+    }
+
     private static String phone() {return "79"+"000000000";}
 
     @Test public void actualQrRoundTripsOnlyFragmentWithExactAmount() throws Exception {

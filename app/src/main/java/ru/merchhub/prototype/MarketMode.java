@@ -93,7 +93,7 @@ final class MarketMode extends StoreUi {
                     strip.addView(a.photo(line,side),size(side,side));
                 }
             }
-            String status=closed ? "Завершён" : MarketStock.live(m) ? "● Идёт маркет"
+            String status=closed ? "Завершён" : MarketStock.live(m) ? "Идёт маркет"
                     : MarketStock.held(m) ? "В резерве" : "Черновик";
             panel.addView(strip);
             gap(panel,9);
@@ -102,9 +102,13 @@ final class MarketMode extends StoreUi {
             panel.addView(text(status+"  ·  "+units,14,MarketStock.held(m) ? OK : MUTED,true));
             gap(panel,10);
         }
-        String action=closed ? "Итоговый отчёт" : MarketStock.live(m) ? "Продолжить маркет"
-                : MarketStock.held(m) ? "Сборка мерча" : "Список товаров";
-        panel.addView(button(action,MarketStock.live(m),() -> enter(m)),size(FULL,FIT));
+        String action=closed ? "Итоговый отчёт" : MarketStock.live(m) ? "Открыть кассу маркета"
+                : MarketStock.held(m) ? "Продолжить сборку" : "Собрать мерч";
+        panel.addView(button(action,!closed,() -> enter(m)),size(FULL,FIT));
+        if (MarketStock.live(m)) {
+            gap(panel,8);
+            panel.addView(teamButton("Код маркета",() -> invite(m)),size(FULL,FIT));
+        }
     }
 
     void enter(JSONObject m) {
@@ -260,6 +264,8 @@ final class MarketMode extends StoreUi {
             summary.addView(progress);
             gap(summary,6);
             summary.addView(bar,size(FULL,10));
+            gap(summary,8);
+            summary.addView(text("Отметьте упакованные товары и нажмите «Начать маркет» для перехода в кассу.",14,MUTED,false));
         } else summary.addView(text("Товары пока доступны для других продаж",15,ORANGE,false));
         gap(summary,6);
         summary.addView(text(goods.length()+" поз.  ·  "+total+" шт.",15,MUTED,false));
@@ -281,7 +287,7 @@ final class MarketMode extends StoreUi {
                 String when=a.dateAfter(0).equals(m.optString("date")) ? "" :
                         "Дата в карточке "+a.day(m.optString("date"))+". Продажи будут записаны сегодняшним числом. ";
                 new MerchDialog.Builder(a).setTitle("Начать маркет?")
-                        .setMessage(when+"После старта изменить список товаров будет нельзя.")
+                        .setMessage(when+"Откроется касса. Добавить товары можно будет и во время продаж.")
                         .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w) -> {
                             if (a.editMarket(id,(data,x) -> MarketStock.start(data,id,System.currentTimeMillis()))) go("sell");
                         }).show();
@@ -341,7 +347,7 @@ final class MarketMode extends StoreUi {
     private TextView countdown(JSONObject m) {
         TextView timer=text("",14,OK,true);
         long end=m.optLong("endsAt");
-        String until=" · до "+clock(m.optInt("closes",1140));
+        String until=MarketDrafts.list(m).length()>0 ? "" : " · до "+clock(m.optInt("closes",1140));
         Runnable ticker=new Runnable() {
             @Override public void run() {
                 long millis=end-System.currentTimeMillis();
@@ -385,28 +391,35 @@ final class MarketMode extends StoreUi {
         java.util.List<String> choices=new java.util.ArrayList<>();
         choices.add(awake ? "Разрешить гасить экран" : "Не гасить экран на маркете");
         choices.add("Сверить кассу");
-        choices.add("Помощники и чат");
+        choices.add("Код маркета");
         choices.add("Скетчи · "+SketchBook.orders(m).length());
         choices.add("Зоны и акции");
         choices.add("Готовность без сети");
+        choices.add("Добавить товары");
         JSONObject latest=report.checks.isEmpty() ? null : report.checks.get(report.checks.size()-1);
         if (latest!=null) choices.add("Отменить последний чек № "+latest.optInt("number")+" · "+a.money(latest.optLong("totalKop")/100d));
         new MerchDialog.Builder(a).setTitle(m.optString("name")).setItems(choices.toArray(new String[0]),(dialog,index) -> {
             if (index==0) {
                 prefs.edit().putBoolean("marketAwake",!awake).apply();
                 go(screen);
-            } else if (index==1) go("cash");
+            } else if (index==1) new CashScreen(a,m,report).reconcile(() -> go(screen));
             else if (index==2) invite(m);
             else if (index==3) new SketchScreen(a,id,() -> go(screen)).show();
             else if (index==4) new BoothScreen(a,id,() -> go(screen)).setup();
             else if (index==5) new Readiness(a).local(current());
+            else if (index==6) restock();
             else refund(latest,null);
         }).setNegativeButton("Назад",null).show();
     }
 
+    private void restock() {
+        new CatalogScreen(a,null).replenish(current(),() -> go(screen));
+    }
+
     private void invite(JSONObject m) {
-        if (sale.hasItems()) {toast("Сначала завершите чек или отложите его");return;}
-        new HelperScreen(a).start(m);
+        select(m.optString("id"));
+        if (!m.has("teamId") && sale.hasItems()) {toast("Сначала завершите чек или отложите его");return;}
+        new MarketInvite(a,id).show();
     }
 
     private View trading(JSONObject m,MarketReport report) {
@@ -415,15 +428,21 @@ final class MarketMode extends StoreUi {
         LinearLayout title=row();
         title.addView(circle("back","Выйти из режима маркета",false,this::back));
         gap(title,10);
-        LinearLayout caption=column();
-        caption.addView(limit(text("●  "+m.optString("name"),18,INK,true),1));
-        caption.addView(countdown(m));
-        title.addView(caption,weight());
-        int held=MarketDrafts.list(m).length();
-        if (held>0) title.addView(link("Отложено · "+held,() -> parked(current())));
-        title.addView(circle("person","Помощники и чат",false,() -> invite(current())));
+        title.addView(limit(text(m.optString("name"),19,INK,true),1),weight());
+        gap(title,6);
+        title.addView(teamButton("Код маркета",() -> invite(current())));
+        gap(title,8);
         title.addView(circle("more","Параметры маркета",false,() -> options(current(),report)));
         head.addView(title);
+        gap(head,6);
+        LinearLayout status=row();
+        int held=MarketDrafts.list(m).length();
+        status.addView(countdown(m),weight());
+        if (held>0) {
+            gap(status,8);
+            status.addView(link("Отложено · "+held,() -> parked(current())));
+        }
+        head.addView(status);
         root.addView(head);
         root.setKeepScreenOn(a.getSharedPreferences("appearance",0).getBoolean("marketAwake",false));
         if ("sell".equals(screen)) {
@@ -459,7 +478,11 @@ final class MarketMode extends StoreUi {
             tab.setGravity(Gravity.CENTER);
             tab.setBackground(a.shape(active ? TINT : CARD,0,17));
             tab.addView(glyph(icons[i],tint),size(23,23));
-            tab.addView(text(labels[i],13,tint,active));
+            gap(tab,3);
+            TextView label=limit(text(labels[i],13,tint,active),1);
+            label.setGravity(Gravity.CENTER);
+            tab.addView(label,size(FULL,FIT));
+            tab.setMinimumHeight(dp(56));
             tab.setContentDescription(labels[i]);
             tab.setSelected(active);
             pad(tab,2,5);
@@ -473,7 +496,7 @@ final class MarketMode extends StoreUi {
     }
 
     private void stock(LinearLayout page,JSONObject m) {
-        page.addView(title("Остатки"));
+        page.addView(tabHeading("Остатки",link("＋ Добавить",this::restock)));
         JSONArray goods=MarketStock.goods(m);
         long taken=0, sold=0, remaining=0;
         LinearLayout list=group();

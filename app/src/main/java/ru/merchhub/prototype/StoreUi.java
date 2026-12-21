@@ -46,6 +46,41 @@ class StoreUi {
     void gap(LinearLayout parent, int n) { parent.addView(new View(a), size(n, n)); }
     void toast(String message) { Toast.makeText(a, message, Toast.LENGTH_SHORT).show(); }
     LinearLayout column() { return a.column(); }
+    void copyText(String label,String value,boolean sensitive) {
+        if (value.isEmpty()) return;
+        android.content.ClipData clip=android.content.ClipData.newPlainText(label,value);
+        if (sensitive) {
+            android.os.PersistableBundle flags=new android.os.PersistableBundle();
+            flags.putBoolean("android.content.extra.IS_SENSITIVE",true);
+            clip.getDescription().setExtras(flags);
+        }
+        try {
+            a.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
+            if (android.os.Build.VERSION.SDK_INT<33) toast("Скопировано");
+        } catch (RuntimeException failed) {toast("Не удалось скопировать");}
+    }
+
+    void copyCode(TextView value) {
+        value.setOnLongClickListener(v -> {
+            copyText("Код",RecoveryCode.clean(value.getText().toString()),true);
+            return true;
+        });
+    }
+
+    LinearLayout teamButton(String label,Runnable click) {
+        LinearLayout chip=row();
+        chip.setMinimumHeight(dp(46));
+        chip.setGravity(Gravity.CENTER);
+        chip.setBackground(a.shape(TINT,0,23));
+        pad(chip,12,4);
+        chip.addView(glyph("team",BLUE),size(24,24));
+        gap(chip,6);
+        chip.addView(text(label,14,BLUE,true));
+        chip.setContentDescription(label);
+        tap(chip,click);
+        return chip;
+    }
+
     LinearLayout row() {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);

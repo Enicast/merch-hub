@@ -42,6 +42,74 @@ final class TransferUi extends StoreUi {
         page.addView(box);
     }
 
+    private EditText phoneField(LinearLayout form,Transfer saved) {
+        String title="Телефон для переводов";
+        caption(form,title);
+        LinearLayout row=row();
+        pad(row,14,0);
+        row.setBackground(a.shape(CARD,LINE,15));
+        TextView prefix=text("+7",17,INK,true);
+        row.addView(prefix);
+        gap(row,7);
+        String mask="(9••) •••-••-••";
+        EditText field=new EditText(a) {
+            @Override protected void onDraw(android.graphics.Canvas canvas) {
+                super.onDraw(canvas);
+                int n=length();
+                if (n==0 || n>=mask.length() || getLayout()==null) return;
+                android.text.TextPaint paint=getPaint();
+                int original=paint.getColor();
+                paint.setColor(MUTED);
+                canvas.drawText(mask,n,mask.length(),getCompoundPaddingLeft()+getLayout().getPrimaryHorizontal(n),
+                        getBaseline(),paint);
+                paint.setColor(original);
+            }
+        };
+        field.setMinimumHeight(dp(50));
+        field.setTextColor(INK);
+        field.setHintTextColor(MUTED);
+        field.setTextDirection(View.TEXT_DIRECTION_LTR);
+        field.setBackground(null);
+        pad(field,0,10);
+        field.setSingleLine(true);
+        field.setTextSize(17);
+        field.setRawInputType(InputType.TYPE_CLASS_PHONE);
+        field.setHint(mask);
+        field.setContentDescription(title);
+        field.setOnFocusChangeListener((v,focus) -> row.setBackground(a.shape(CARD,focus ? BLUE : LINE,15)));
+        prefix.setOnClickListener(v -> {
+            field.requestFocus();
+            a.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(field,0);
+        });
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            boolean formatting;
+            String previous;
+            int at,deleted,inserted,selection;
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {
+                if (formatting) return;
+                previous=s.toString();
+                selection=field.getSelectionStart();
+            }
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
+                if (formatting) return;
+                at=start; deleted=before; inserted=count;
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (formatting) return;
+                MobileNumber result=MobileNumber.edit(previous,s.toString(),at,deleted,inserted,selection);
+                formatting=true;
+                try {
+                    if (!result.text.contentEquals(s)) s.replace(0,s.length(),result.text);
+                    field.setSelection(result.cursor);
+                } finally {formatting=false;}
+            }
+        });
+        row.addView(field,weight());
+        form.addView(row);
+        if (saved!=null) field.setText(saved.number());
+        return field;
+    }
+
     private void configure() {
         Transfer t=saved();
         LinearLayout form=page();
@@ -50,9 +118,7 @@ final class TransferUi extends StoreUi {
         form.addView(enabled);
         gap(form,10);
         form.addView(text("Покупатель сканирует код камерой и выбирает свой банк. Вы сами проверяете поступление.",15,MUTED,false));
-        EditText phone=labeledField(form,"Телефон для переводов",t==null ? "" : t.number(),false);
-        phone.setInputType(InputType.TYPE_CLASS_PHONE);
-        phone.setHint("+7 (9••) •••-••-••");
+        EditText phone=phoneField(form,t);
         boolean other=t!=null && !Transfer.T.equals(t.bank) && !Transfer.SBER.equals(t.bank);
         String custom="Другой банк";
         Choice bank=choiceField(form,"Банк получения",new String[]{"Выберите банк",Transfer.SBER,Transfer.T,custom},

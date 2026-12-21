@@ -150,7 +150,10 @@ public class MainActivity extends Activity {
         private final String kind; private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         AppIcon(String kind,int color){super(MainActivity.this);this.kind=kind;stroke.setColor(color);stroke.setStyle(Paint.Style.STROKE);stroke.setStrokeWidth(1.8f);stroke.setStrokeCap(Paint.Cap.ROUND);stroke.setStrokeJoin(Paint.Join.ROUND);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
         private void line(Canvas c,float x1,float y1,float x2,float y2){c.drawLine(x1,y1,x2,y2,stroke);}
-        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);canvas.save();canvas.scale(getWidth()/24f,getHeight()/24f);
+        @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);canvas.save();
+            float side=Math.min(getWidth(),getHeight());
+            canvas.translate((getWidth()-side)/2f,(getHeight()-side)/2f);
+            canvas.scale(side/24f,side/24f);
             switch(kind){
                 case "home": {Path p=new Path();p.moveTo(3,10.5f);p.lineTo(12,3);p.lineTo(21,10.5f);p.moveTo(5.5f,9);p.lineTo(5.5f,20);p.lineTo(18.5f,20);p.lineTo(18.5f,9);p.moveTo(10,20);p.lineTo(10,14);p.lineTo(14,14);p.lineTo(14,20);canvas.drawPath(p,stroke);break;}
                 case "products": canvas.drawRoundRect(new RectF(3,3,10,10),1,1,stroke);canvas.drawRoundRect(new RectF(14,3,21,10),1,1,stroke);canvas.drawRoundRect(new RectF(3,14,10,21),1,1,stroke);canvas.drawRoundRect(new RectF(14,14,21,21),1,1,stroke);break;
@@ -197,6 +200,13 @@ public class MainActivity extends Activity {
                     canvas.drawCircle(6,18,2,stroke);canvas.drawCircle(18,18,2,stroke);break;
                 case "chart":
                     line(canvas,5,20,5,13);line(canvas,12,20,12,5);line(canvas,19,20,19,9);break;
+                case "team":
+                    canvas.drawCircle(8.5f,7,3.5f,stroke);
+                    canvas.drawArc(1.5f,13,15.5f,27,180,180,false,stroke);
+                    line(canvas,1.5f,20,15.5f,20);
+                    canvas.drawCircle(17,8,2.7f,stroke);
+                    canvas.drawArc(11,13,22.5f,25,270,90,false,stroke);
+                    line(canvas,19,19,22.5f,19);break;
                 case "person":
                     canvas.drawCircle(12,7,4,stroke);
                     canvas.drawArc(4,13,20,27,180,180,false,stroke);line(canvas,4,20,20,20);break;
@@ -437,7 +447,10 @@ public class MainActivity extends Activity {
         MarketsScreen.select(m);
         showPage("markets");
     }
+    private String helperOrigin="more";
     public void showPage(String key) {
+        if ("helper".equals(key) && !"helper".equals(current))
+            helperOrigin="markets".equals(current) ? "markets" : "more";
         current = key;
         shared=null;
         body.removeAllViews();
@@ -797,7 +810,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onBackPressed() {
         if (shared!=null && shared.back()) return;
-        if ("helper".equals(current)) {showPage("more");return;}
+        if ("helper".equals(current)) {showPage(helperOrigin);return;}
         if ("cloud".equals(current)) {showPage("account");return;}
         if ("supply".equals(current)) {supply.back();return;}
         if ("session".equals(current)) {market.back();return;}

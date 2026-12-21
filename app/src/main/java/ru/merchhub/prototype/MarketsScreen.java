@@ -96,6 +96,9 @@ public final class MarketsScreen {
         StoreUi ui = new StoreUi(a);
         root.addView(ui.tabHeading("Маркеты",ui.circle("plus","Добавить маркет",true,() -> add(a))));
         ui.gap(root,12);
+        root.addView(ui.teamButton(a.team.helper().isEmpty() ? "Я помощник · Войти по коду" : "Вернуться к смене помощника",
+                () -> a.showPage("helper")),ui.size(StoreUi.FULL,StoreUi.FIT));
+        ui.gap(root,12);
         LinearLayout modes=new LinearLayout(a);modes.setPadding(dp(a,3),dp(a,3),dp(a,3),dp(a,3));modes.setBackground(shape(a,StoreUi.CARD,LINE,21));
         Button list=button(a,"Список",!calendarMode,v->{calendarMode=false;calendarDate="";a.showPage("markets");});
         Button cal=button(a,"Календарь",calendarMode,v->{calendarMode=true;calendarDate="";a.showPage("markets");});setSegment(a,list,!calendarMode);setSegment(a,cal,calendarMode);
@@ -124,7 +127,8 @@ public final class MarketsScreen {
             if(!calendarMode&&listFilter==2&&!m.optBoolean("submitted")&&!m.optBoolean("accepted"))continue;
             visible.add(m);
         }
-        visible.sort((x,y)->x.optString("date","9999").compareTo(y.optString("date","9999")));
+        visible.sort((x,y)->MarketStock.live(x)!=MarketStock.live(y) ? (MarketStock.live(x) ? -1 : 1)
+                : x.optString("date","9999").compareTo(y.optString("date","9999")));
         if (!calendarMode && listFilter==3) java.util.Collections.reverse(visible);
         if(visible.isEmpty()){TextView empty=text(a,arr.length()==0?"Добавьте первый маркет.":"Нет подходящих маркетов.",15,false);empty.setTextColor(MUTED);root.addView(empty);}
         for(JSONObject m:visible)root.addView(marketCard(a,m));

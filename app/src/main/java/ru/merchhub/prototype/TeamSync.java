@@ -59,7 +59,15 @@ final class TeamSync {
         try {
             JSONObject log=new JSONObject(new String(file(room).readFully(),StandardCharsets.UTF_8));
             log.getJSONArray("pending");
-            log.getJSONObject("state");
+            JSONObject state=log.getJSONObject("state");
+            JSONArray markets=a.items("markets");
+            for (int i=0;i<markets.length();i++) {
+                JSONObject market=markets.optJSONObject(i);
+                if (market!=null && room.equals(market.optString("teamId"))) {
+                    TeamStock.overlay(market,state);
+                    break;
+                }
+            }
             return log;
         } catch (Exception ex) {return null;}
     }
@@ -167,15 +175,22 @@ final class TeamSync {
         JSONObject m=helper ? null : SaleBook.find(a.items("markets"),market);
         if (!helper && (m==null || !room.equals(m.optString("teamId")))) return;
         long cursor=helper ? 0 : m.optLong("teamSeq");
-        JSONArray board;
-        try {board=helper ? null : SketchBook.publicQueue(m);}
-        catch (Exception ex) {failure(room,"Проверьте очередь скетчей");return;}
+        JSONArray board,files=new JSONArray();
+        JSONObject addition;
+        try {
+            board=helper ? null : SketchBook.publicQueue(m);
+            JSONObject state=log.getJSONObject("state");
+            addition=!helper && TeamStock.waiting(state) ? TeamStock.upload(state,a.items("products"),files) : null;
+        }
+        catch (Exception ex) {failure(room,"Проверьте товары и очередь скетчей");return;}
         String url="/teams/"+room+"/";
         sending.add(room);
         new Thread(() -> {
             JSONArray sent=new JSONArray();
             try {
                 String token=token(helper);
+                if (addition!=null)
+                    HubApi.call(token,"POST",url+"restock",TeamPhotos.upload(a,addition,files));
                 for (int i=0;i<Math.min(30,queue.length());i++) {
                     JSONObject ticket=queue.getJSONObject(i);
                     HubApi.call(token,"POST",url+(ticket.has("kind") ? "demand" : "sale"),ticket);
@@ -259,6 +274,8 @@ final class TeamSync {
             if (market!=null && state.optBoolean("ended") && !more && pending.length()==0) {
                 if (a.editMarket(market,(data,m) -> {
                     MarketStock.ensure(room.equals(m.optString("teamId")),"Проверьте маркет");
+                    JSONArray lines=MarketStock.goods(m);
+                    for (int i=0;i<lines.length();i++) lines.getJSONObject(i).remove("restock");
                     m.remove("teamId");
                     m.remove("teamSeq");
                 })) {

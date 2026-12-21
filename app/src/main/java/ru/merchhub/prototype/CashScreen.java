@@ -83,14 +83,40 @@ final class CashScreen extends StoreUi {
         page.addView(plot);
     }
 
-    private void reconcile(Runnable refresh) {
+    void reconcile(Runnable refresh) {
         LinearLayout form=column();
         pad(form,22,10);
         EditText opening=labeledField(form,"Размен в начале, ₽",rubles(market.optLong("openingKop")),true);
         EditText actual=labeledField(form,"Сейчас в кассе, ₽",
                 market.has("countedKop") ? rubles(market.optLong("countedKop")) : "",true);
         actual.setHint("Можно пока не указывать");
-        TextView hint=text("Сверка не меняет выручку и остатки.",14,MUTED,false);
+        gap(form,14);
+        LinearLayout panel=group();
+        form.addView(panel);
+        Runnable calculate=() -> {
+            panel.removeAllViews();
+            try {
+                long expected=till.expected(SaleBook.kopecks(opening.getText().toString()));
+                metric(panel,"Ожидается",money(expected),INK);
+                String input=actual.getText().toString().trim();
+                if (input.isEmpty()) return;
+                long delta=SaleBook.kopecks(input)-expected;
+                metric(panel,delta==0 ? "Касса сошлась" : delta>0 ? "Излишек" : "Недостача",
+                        money(Math.abs(delta)),delta==0 ? OK : ORANGE);
+            } catch (IllegalArgumentException | ArithmeticException invalid) {
+                metric(panel,"Проверьте суммы","",ORANGE);
+            }
+        };
+        android.text.TextWatcher watcher=new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {calculate.run();}
+        };
+        opening.addTextChangedListener(watcher);
+        actual.addTextChangedListener(watcher);
+        calculate.run();
+        gap(form,12);
+        TextView hint=text("Сосчитайте наличные вместе с разменом. Сверка не меняет выручку и остатки.",14,MUTED,false);
         form.addView(hint);
         MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Сверка наличных").setView(scroll(form))
                 .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();

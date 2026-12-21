@@ -34,7 +34,6 @@ final class TeamPhotos {
                     if (small!=source) small.recycle();
                     if (ok && bytes.size()<=budget) {
                         JSONObject p=items.getJSONObject(i);
-                        p.put("photo",true);
                         photos.put(p.getString("id"),Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
                         break;
                     }

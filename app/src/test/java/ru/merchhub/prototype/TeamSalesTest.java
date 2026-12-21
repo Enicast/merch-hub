@@ -17,6 +17,67 @@ public class TeamSalesTest {
                 .put("products",new JSONArray().put(p));
     }
 
+    @Test public void liveStockProtectsOtherReservationsAndKeepsSoldUnits() throws Exception {
+        JSONObject data=start(),m=MarketStock.require(data,"m");
+        java.util.Map<String,Integer> extra=java.util.Collections.singletonMap("p",1);
+        assertThrows(IllegalArgumentException.class,() -> MarketStock.add(data,"m",extra));
+        JSONObject p=data.getJSONArray("products").getJSONObject(0);
+        p.put("name","Значок").put("stock",4);
+        data.getJSONArray("products").put(new JSONObject().put("id","new").put("name","Кот")
+                .put("stock",3).put("price",42));
+        m.remove("teamId");
+        JSONObject line=MarketStock.goods(m).getJSONObject(0);
+        line.put("sold",1);
+        MarketStock.add(data,"m",extra);
+        assertEquals(1,line.getInt("sold"));
+        assertEquals(2,line.getInt("quantity"));
+        assertEquals(2,MarketStock.free(data,p,null,null));
+        MarketStock.add(data,"m",java.util.Collections.singletonMap("new",3));
+        assertEquals(2,MarketStock.goods(m).length());
+        assertTrue(MarketStock.goods(m).getJSONObject(1).getBoolean("packed"));
+        assertEquals(3,MarketStock.sellable(data,data.getJSONArray("products").getJSONObject(1),"m"));
+        assertThrows(IllegalArgumentException.class,() -> MarketStock.add(data,"other",extra));
+        assertThrows(IllegalArgumentException.class,() -> MarketStock.add(data,"m",java.util.Collections.singletonMap("p",3)));
+    }
+
+    @Test public void ownerOfflineRestockSurvivesStaleServerAndRepeatedRefresh() throws Exception {
+        JSONObject data=start(),m=MarketStock.require(data,"m");
+        JSONArray products=data.getJSONArray("products");
+        products.getJSONObject(0).put("stock",5).put("name","Луна");
+        products.put(new JSONObject().put("id","x").put("name","Новинка").put("price",30).put("stock",2));
+        MarketStock.add(data,"m",java.util.Collections.singletonMap("p",2));
+        MarketStock.add(data,"m",java.util.Collections.singletonMap("x",1));
+        JSONObject old=new JSONObject().put("items",new JSONArray().put(new JSONObject()
+                .put("id","p").put("name","Луна").put("priceKop",1000).put("quantity",1)));
+        JSONObject state=new JSONObject(old.toString());
+        TeamStock.overlay(m,state);
+        TeamStock.overlay(m,state);
+        assertTrue(TeamStock.waiting(state));
+        assertEquals(3,state.getJSONArray("items").getJSONObject(0).getInt("quantity"));
+        assertEquals(2,TeamStock.upload(state,products,new JSONArray()).getJSONArray("items").length());
+        JSONObject ack=new JSONObject().put("items",new JSONArray()
+                .put(new JSONObject().put("id","p").put("quantity",2).put("added",2))
+                .put(new JSONObject().put("id","x").put("quantity",0).put("added",1)));
+        TeamStock.overlay(m,ack);
+        assertFalse(TeamStock.waiting(ack));
+        MarketStock.add(data,"m",java.util.Collections.singletonMap("x",1));
+        TeamStock.overlay(m,ack);
+        assertEquals(1,ack.getJSONArray("items").getJSONObject(1).getInt("quantity"));
+        TeamStock.overlay(m,old);
+        assertEquals(2,old.getJSONArray("items").getJSONObject(1).getInt("quantity"));
+    }
+
+    @Test public void replenishingAfterOfflineOversaleDoesNotFreePhantomStock() throws Exception {
+        JSONObject data=start();
+        data.getJSONArray("products").getJSONObject(0).put("stock",4).put("name","Луна");
+        data=TeamSales.merge(data,"m","room",new JSONArray(),new JSONArray().put(check()).put(check()));
+        MarketStock.add(data,"m",java.util.Collections.singletonMap("p",2));
+        JSONObject p=data.getJSONArray("products").getJSONObject(0);
+        assertEquals(2,p.getInt("stock"));
+        assertEquals(1,MarketStock.sellable(data,p,"m"));
+        assertEquals(0,MarketStock.free(data,p,null,null));
+    }
+
     private JSONObject check() throws Exception {
         return TeamSales.ticket(new JSONArray().put(new JSONObject().put("id","p").put("priceKop",1000)
                 .put("quantity",1)),CashRegister.CARD);

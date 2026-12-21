@@ -166,15 +166,14 @@ def booth_action(db, team, sender, action, data, now):
     return {"ok":True}
 
 
-def create(db, room, actor, data, now):
-    extended = data.get("version")==2
-    allowed = {"name","items","version","deals","photos","transfer"} if extended else {"name","items"}
-    if set(data) - allowed or not isinstance(data.get("items"), list) or not 1 <= len(data["items"]) <= 1000:
-        raise m.Problem(400, "invalid_market")
-    m.capacity(db)
-    m.limit(db, "new_team:" + actor, 30, 3600, now)
+def parse_items(data, extended):
     items = {}
     for p in data["items"]:
+        # Old Android builds sent this redundant flag with a matching JPEG.
+        if (extended and isinstance(p,dict) and p.get("photo") is True
+                and isinstance(p.get("id"),str) and isinstance(data.get("photos"),dict)
+                and p["id"] in data["photos"]):
+            p={key:value for key,value in p.items() if key!="photo"}
         if not isinstance(p, dict) or set(p)-({"zone"} if extended else set()) != {"id","name","priceKop","quantity"}:
             raise m.Problem(400, "invalid_item")
         key = m.text(p["id"], 100)
@@ -185,6 +184,67 @@ def create(db, room, actor, data, now):
                       "quantity": integer(p["quantity"], 0, 1000000)}
         if "zone" in p:
             items[key]["zone"]=m.text(p["zone"],32)
+    return items
+
+
+def restock(db, team, data, now):
+    """Only the author can raise a product's cumulative addition during this shift."""
+    room=team["id"]
+    row=db.execute("SELECT photos FROM booth WHERE room=?",(room,)).fetchone()
+    if not row:
+        raise m.Problem(409,"upgrade_required")
+    if (set(data)-{"items","photos"} or not isinstance(data.get("items"),list)
+            or not 1<=len(data["items"])<=1000):
+        raise m.Problem(400,"invalid_restock")
+    m.capacity(db)
+    m.limit(db,"restock:"+room,120,60,now)
+    additions=parse_items(data,False)
+    _,photos=visual_plan(data,additions)
+    images=json.loads(row[0])
+    items=json.loads(team["items"])
+    # Older helpers cache thumbnails by position. New ids must append even if
+    # encoding a dictionary sorts its keys.
+    for index,item in enumerate(items.values()):
+        item.setdefault("position",index)
+    for key,line in additions.items():
+        total=integer(line["quantity"],1,1000000)
+        if key not in items:
+            items[key]={"id":key,"name":line["name"],"priceKop":line["priceKop"],
+                        "quantity":0,"position":len(items)}
+        item=items[key]
+        if line["priceKop"]!=item["priceKop"]:
+            raise m.Problem(409,"price_changed")
+        delta=total-item.get("added",0)
+        if delta<=0:
+            continue
+        initial=item.get("initial",item["quantity"])+delta
+        item["initial"]=integer(initial,1,1000000)
+        item["quantity"]+=delta
+        item["added"]=total
+        if key in photos and key not in images:
+            images[key]=photos[key]
+            item["photo"]=True
+    if len(items)>1000 or sum(max(0,p["quantity"])*p["priceKop"] for p in items.values())>10**15:
+        raise m.Problem(400,"invalid_total")
+    # Keep sales usable even when the shared thumbnail budget is exhausted.
+    if len(m.encode(images))>6000000:
+        images=json.loads(row[0])
+        for key in photos:
+            if key not in images:
+                items[key].pop("photo",None)
+    db.execute("UPDATE teams SET items=? WHERE id=?",(m.encode(items),room))
+    db.execute("UPDATE booth SET photos=? WHERE room=?",(m.encode(images),room))
+    return {"ok":True}
+
+
+def create(db, room, actor, data, now):
+    extended = data.get("version")==2
+    allowed = {"name","items","version","deals","photos","transfer"} if extended else {"name","items"}
+    if set(data) - allowed or not isinstance(data.get("items"), list) or not 1 <= len(data["items"]) <= 1000:
+        raise m.Problem(400, "invalid_market")
+    m.capacity(db)
+    m.limit(db, "new_team:" + actor, 30, 3600, now)
+    items = parse_items(data,extended)
     if extended:
         deals, photos=visual_plan(data,items)
     if sum(p["priceKop"] * p["quantity"] for p in items.values()) > 10**15:
@@ -227,8 +287,12 @@ def state(db, team, owner, after, now):
     room = team["id"]
     result = {"name":team["name"], "items":list(json.loads(team["items"]).values()),
               "ended": bool(team["ended"])}
+    result["items"].sort(key=lambda p:p.get("position",0))
     for item in result["items"]:
+        item.pop("position",None)
         item.pop("initial", None)
+        if not owner:
+            item.pop("added",None)
     plan=db.execute("SELECT deals,board FROM booth WHERE room=?",(room,)).fetchone()
     if plan:
         result.update(version=2,deals=json.loads(plan["deals"]),board=json.loads(plan["board"]))
@@ -293,7 +357,7 @@ def sale(db, team, sender, label, data, now):
 
 
 def dispatch(db, method, path, auth, data, now):
-    match = re.fullmatch(r"/teams/([a-f0-9]{32})/(open|state/[0-9]{1,10}|invite|kick|leave|sale|chat|end|photos|ready|board|give|demand)", path)
+    match = re.fullmatch(r"/teams/([a-f0-9]{32})/(open|state/[0-9]{1,10}|invite|kick|leave|sale|chat|end|photos|ready|board|give|demand|restock)", path)
     if not match:
         raise m.Problem(404, "not_found")
     room, action = match.groups()
@@ -337,6 +401,8 @@ def dispatch(db, method, path, auth, data, now):
         if owner and action=="ready":
             raise m.Problem(403,"helper_only")
         return booth_action(db,team,sender,action,data,now)
+    if action == "restock":
+        return restock(db,team,data,now)
     if action == "invite":
         code = "".join(secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(12))
         until = now + 300
