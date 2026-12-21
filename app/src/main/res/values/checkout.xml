@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sale_stock">Доступно %1$d шт.</string>
+    <string name="sale_units">%1$d шт.</string>
+    <string name="sale_unit_price">%1$s / шт.</string>
+    <string name="sale_discount">−%1$s</string>
+    <string name="sale_total_discount">Скидка по акции −%1$s</string>
+    <string name="sale_received">Получено %1$s ₽</string>
+    <string name="sale_change">Сдача %1$s</string>
+    <string name="sale_shortfall">Не хватает %1$s</string>
+</resources>

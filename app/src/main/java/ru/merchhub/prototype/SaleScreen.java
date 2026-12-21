@@ -4,7 +4,8 @@ import android.app.Dialog;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
+import android.text.InputType;
+import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -13,6 +14,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
@@ -120,248 +122,272 @@ final class SaleScreen extends StoreUi {
         review();
     }
 
-    private void review() {
-        LinearLayout content = column();
-        pad(content,16,14);
-        Dialog dialog = sheet(content);
-        LinearLayout top = row();
-        boolean event=!marketId.isEmpty();
-        top.addView(text(replacing ? "Исправить чек" : "Новая продажа",22,INK,true),weight());
-        if (!event || replacing) top.addView(link("Закрыть",dialog::dismiss));
-        content.addView(top);
-        gap(content,8);
-        LinearLayout list = column();
-        content.addView(scroll(list),new LinearLayout.LayoutParams(FULL,FIT,1));
-        EditText author=inputBox();
-        LinearLayout cash=group();
-        pad(cash,12,8);
-        EditText received=labeledField(cash,"Получено, ₽","",true);
-        received.setHint("Без сдачи");
-        LinearLayout bills=row();
-        for (String value:new String[]{"500","1000","2000","5000"}) {
-            Button bill=link(value,() -> received.setText(value));
-            pad(bill,0,4);
-            bills.addView(bill,weight());
-        }
-        cash.addView(bills);
-        TextView change=text("",17,OK,true);
-        Runnable[] recalculate=new Runnable[1];
-        TransferUi transfer=new TransferUi(a);
-        Transfer recipient=event && !replacing ? transfer.active() : null;
-        Button confirm = button(replacing ? "Сохранить исправление" : "Записать продажу",true,null);
-        if (event) {
-            LinearLayout payment=group(), methods=row();
-            pad(methods,4,4);
-            for (int i=0;i<PAYMENTS.length;i++) {
-                int chosen=i;
-                boolean on=i==paymentIndex;
-                String title=TransferUi.label(PAYMENTS[i]);
-                Button method=on ? button(title,false,null) : link(title,null);
-                method.setSelected(on);
-                method.setTextSize(14);
-                method.setTextColor(on ? BLUE : MUTED);
-                pad(method,2,6);
-                tap(method,() -> {
-                    paymentIndex=chosen;
-                    received.setText("");
-                    recalculate[0].run();
-                    for (int j=0;j<methods.getChildCount();j++) {
-                        Button b=(Button)methods.getChildAt(j);
-                        b.setSelected(j==chosen);
-                        b.setTextColor(j==chosen ? BLUE : MUTED);
-                        b.setBackground(a.shape(j==chosen ? TINT : CARD,0,14));
-                    }
-                    if (recipient!=null && CashRegister.TRANSFER.equals(PAYMENTS[chosen]) && confirm.isEnabled())
-                        confirm.performClick();
-                });
-                methods.addView(method,weight());
+    private void review() { new Checkout().show(); }
+
+    /** The receipt stays open under its editors. Only the final action writes a sale. */
+    private final class Checkout {
+        private final SaleControls ui=new SaleControls(a);
+        private final boolean event=!marketId.isEmpty();
+        private final String current=receiptId;
+        private final TransferUi transfer=new TransferUi(a);
+        private final Transfer recipient=event && !replacing ? transfer.active() : null;
+        private final LinearLayout content=column(), list=column(), methods=row(), cash=column();
+        private final Dialog dialog=sheet(content);
+        private final ArrayList<SaleControls.Item> items=new ArrayList<>();
+        private final Button confirm=button(replacing ? "Сохранить исправление" : "Записать продажу",true,this::submit);
+        private final TextView count=text("",14,MUTED,false), total=text("",26,INK,true);
+        private final TextView saving=text("",14,OK,true), change=text("",15,OK,true);
+        private final TextView author=text("",14,BLUE,true), paid=text("",15,INK,true);
+        private final TextView problem=text("",14,ORANGE,true);
+        private final Button park=link("Отложить",this::park);
+        private String received="";
+
+        void show() {
+            pad(content,ui.compact ? 12 : 16,14);
+            LinearLayout top=row();
+            top.addView(text(replacing ? "Исправить чек" : "Новая продажа",ui.compact ? 20 : 22,INK,true),weight());
+            if (event && !replacing) {
+                park.setBackground(a.shape(TINT,0,22));
+                pad(park,ui.compact ? 9 : 13,6);
+                top.addView(park);
+                gap(top,8);
             }
-            payment.addView(methods);
-            content.addView(payment);
-            author.setSingleLine(true);
-            author.setHint("Продавец");
-            author.setContentDescription("Имя продавца, необязательно");
-            author.setText(seller);
-            author.setTextColor(INK);
-            author.setTextSize(15);
-            content.addView(author);
-        } else {
-            content.addView(text("Продажа вне маркета",14,MUTED,false));
-        }
-        content.addView(change);
-        TextView total = text("",20,INK,true);
-        pad(total,4,12);
-        content.addView(total);
-        content.addView(confirm,size(FULL,FIT));
-        Runnable calculate = () -> {
-            try {
-                if (event && !replacing) confirm.setText(CashRegister.TRANSFER.equals(PAYMENTS[paymentIndex])
-                        ? (recipient==null ? "Подтвердить перевод" : "Показать QR") : "Записать продажу");
-                boolean isCash=event && CashRegister.CASH.equals(PAYMENTS[paymentIndex]);
-                cash.setVisibility(isCash ? View.VISIBLE : View.GONE);
-                change.setVisibility(isCash ? View.VISIBLE : View.GONE);
-                change.setText("");
-                MarketOffers.Quote offer=MarketOffers.quote(cart,SaleBook.find(a.items("markets"),marketId));
-                long sum=offer.total, items=0;
-                for (int i=0;i<cart.length();i++) items+=cart.getJSONObject(i).getInt("quantity");
-                total.setText(items+" шт.   ·   "+a.money(sum/100.0)
-                        +(offer.saving>0 ? "\nСкидка по акции "+a.money(offer.saving/100d) : ""));
-                long delta=0;
-                if (isCash) {
-                    try {
-                        delta=CashRegister.change(sum,received.getText().toString());
-                        change.setTextColor(delta<0 ? ORANGE : OK);
-                        change.setText(delta==0 ? "Без сдачи" :
-                                (delta>0 ? "Сдача  " : "Не хватает  ")+a.money(Math.abs(delta)/100d));
-                    } catch (IllegalArgumentException ex) {
-                        change.setTextColor(ORANGE);
-                        change.setText("Проверьте сумму наличных");
-                        confirm.setEnabled(false);
-                        return;
-                    }
-                }
-                confirm.setEnabled(cart.length()>0 && delta>=0);
-            } catch (ArithmeticException | IllegalArgumentException | JSONException error) {
-                confirm.setEnabled(false);
-                total.setText("Проверьте сумму");
-            }
-        };
-        recalculate[0]=calculate;
-        received.addTextChangedListener(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            public void onTextChanged(CharSequence s,int start,int before,int count) {}
-            public void afterTextChanged(android.text.Editable s) {calculate.run();}
-        });
-        Runnable draw = new Runnable() {
-            @Override public void run() {
-                list.removeAllViews();
-                if (event) list.addView(cash);
-                LinearLayout lines = group();
-                list.addView(lines);
-                for (int i=0;i<cart.length();i++) {
-                    int pos = i;
-                    JSONObject line = cart.optJSONObject(i);
-                    JSONObject p = SaleBook.find(a.items("products"),line.optString("id"));
-                    if (p==null) { cart.remove(i--); continue; }
-                    if (i>0) divider(lines,14);
-                    LinearLayout block = column();
-                    pad(block,12,10);
-                    LinearLayout name = row();
-                    name.addView(a.photo(p,48),size(48,48));
-                    gap(name,10);
-                    LinearLayout caption = column();
-                    caption.addView(text(p.optString("name"),16,INK,true));
-                    caption.addView(text("Доступно "+available(p)+" шт. · "+a.money(p.optDouble("price",0)),13,MUTED,false));
-                    name.addView(caption,weight());
-                    Button remove = link("×",() -> {cart.remove(pos);run();});
-                    remove.setTextSize(22);
-                    remove.setContentDescription("Убрать из чека · "+p.optString("name"));
-                    name.addView(remove,size(44,44));
-                    block.addView(name);
-                    LinearLayout control = row();
-                    EditText price = inputBox();
-                    price.setTextSize(16);
-                    price.setTextColor(BLUE);
-                    price.setSingleLine(true);
-                    price.setContentDescription("Цена за штуку · "+p.optString("name"));
-                    price.setInputType(android.text.InputType.TYPE_CLASS_NUMBER |
-                            android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-                    price.setText(line.has("priceKop") ? java.math.BigDecimal.valueOf(line.optLong("priceKop"),2)
-                            .stripTrailingZeros().toPlainString() : "");
-                    price.setHint("Цена");
-                    price.setSelectAllOnFocus(true);
-                    price.addTextChangedListener(new android.text.TextWatcher() {
-                        public void beforeTextChanged(CharSequence t,int i,int count,int after) {}
-                        public void onTextChanged(CharSequence t,int i,int before,int count) {}
-                        public void afterTextChanged(android.text.Editable t) {
-                            try {
-                                line.put("priceKop",SaleBook.kopecks(t.toString()));
-                                price.setError(null);
-                            } catch (IllegalArgumentException | JSONException ex) {
-                                line.remove("priceKop");
-                                price.setError("Проверьте цену");
-                            }
-                            calculate.run();
-                        }
-                    });
-                    control.addView(price,weight());
-                    control.addView(text("₽ / шт.",13,MUTED,false));
-                    gap(control,8);
-                    Button minus=link("−",null), plus=link("+",null);
-                    TextView quantity=text("",16,INK,true);
-                    int left=available(p);
-                    Runnable refresh=() -> {
-                        int n=line.optInt("quantity");
-                        quantity.setText(String.valueOf(n));
-                        minus.setEnabled(n>1);
-                        plus.setEnabled(n<left);
-                        calculate.run();
-                    };
-                    RepeatPress.bind(minus,() -> change(line,-1,refresh));
-                    RepeatPress.bind(plus,() -> change(line,1,refresh));
-                    refresh.run();
-                    if (line.optInt("quantity")>left) caption.addView(text("Проверьте остаток",13,ORANGE,true));
-                    minus.setContentDescription("Уменьшить количество · "+p.optString("name"));
-                    plus.setContentDescription("Увеличить количество · "+p.optString("name"));
-                    minus.setTextSize(22); plus.setTextSize(22);
-                    control.addView(minus,size(44,44));
-                    control.addView(quantity);
-                    control.addView(plus,size(44,44));
-                    block.addView(control);
-                    lines.addView(block);
-                }
-                list.addView(link("+ Добавить товар",() -> {
-                    dialog.dismiss();
-                    if (event) a.market.go("sell"); else a.showPage("products");
-                }),size(FULL,FIT));
-                if (event) list.addView(link(replacing ? "Отменить исправление" : "Очистить чек",() -> {
-                    boolean correction=replacing;
-                    if (SaleBook.find(MarketDrafts.list(a.market.current()),receiptId)!=null
-                            && !a.editMarket(marketId,(data,m) -> MarketDrafts.remove(m,receiptId))) return;
-                    clear();
-                    dialog.dismiss();
-                    a.market.go(correction ? "receipts" : "sell");
-                }),size(FULL,FIT));
-                calculate.run();
-            }
-        };
-        if (event && !replacing) {
-            Button park=link("Отложить",() -> {
-                String name=author.getText().toString().trim();
-                if (a.editMarket(marketId,(data,m) -> MarketDrafts.park(m,receiptId,cart,paymentIndex,name))) {
-                    clear();
-                    dialog.dismiss();
-                    a.market.go("sell");
-                    toast("Чек отложен. Товар спишется при оплате.");
-                }
+            LinearLayout close=ui.iconButton("close","Закрыть чек",dialog::dismiss);
+            close.setBackground(a.shape(CARD,0,24));
+            top.addView(close,size(44,44));
+            content.addView(top);
+            gap(content,14);
+
+            LinearLayout body=column();
+            body.addView(list);
+            LinearLayout actions=row();
+            LinearLayout add=ui.action("plus","Добавить товар",BLUE,() -> {
+                dialog.dismiss();
+                if (event) a.market.go("sell"); else a.showPage("products");
             });
-            top.addView(park);
-            Button close=link("×",dialog::dismiss);
-            close.setContentDescription("Закрыть чек");
-            close.setTextSize(24);
-            top.addView(close,size(40,44));
-        }
-        draw.run();
-        content.setFocusableInTouchMode(true);
-        content.requestFocus();
-        Runnable readOptions=() -> {
+            actions.addView(add);
+            actions.addView(new View(a),weight());
             if (event) {
-                seller=author.getText().toString().trim();
+                Button reset=link(replacing ? "Отменить правку" : "Очистить",this::askClear);
+                reset.setContentDescription(replacing ? "Отменить исправление" : "Очистить чек");
+                reset.setTextColor(MUTED);
+                actions.addView(reset);
             }
-        };
-        dialog.setOnDismissListener(d -> {
-            readOptions.run();
-            if (!hasItems()) clear();
-            if (event) a.market.refreshCart();
-            else a.refreshCart();
-        });
-        String current=receiptId;
-        Runnable finish=() -> {
+            body.addView(actions);
+            content.addView(scroll(body),new LinearLayout.LayoutParams(FULL,FIT,1));
+
+            // Keep payment in reach with long carts. Short windows and large text need more scroll room.
+            android.content.res.Configuration c=a.getResources().getConfiguration();
+            LinearLayout controls=c.screenHeightDp>=650 && c.fontScale<=1.2f ? content : body;
+            if (event) payment(controls);
+            else controls.addView(text("Продажа вне маркета",14,MUTED,false));
+            gap(content,12);
+            divider(content,0);
+            gap(content,10);
+            content.addView(problem);
+            content.addView(saving);
+            LinearLayout summary=row();
+            summary.setMinimumHeight(dp(42));
+            summary.addView(text("Итого",18,INK,true));
+            gap(summary,8);
+            summary.addView(count,weight());
+            total.setGravity(Gravity.END);
+            total.setMaxWidth(dp(ui.compact ? 166 : 210));
+            summary.addView(total);
+            content.addView(summary);
+            gap(content,8);
+            confirm.setMinimumHeight(dp(54));
+            confirm.setTextSize(17);
+            content.addView(confirm,size(FULL,FIT));
+            draw();
+            content.setFocusableInTouchMode(true);
+            content.requestFocus();
+            dialog.setOnDismissListener(d -> {
+                if (current.equals(receiptId) && !hasItems()) clear();
+                if (event) a.market.refreshCart();
+                else a.refreshCart();
+            });
+            dialog.show();
+        }
+
+        private void payment(LinearLayout panel) {
+            LinearLayout heading=row();
+            heading.addView(text("Оплата",17,INK,true),weight());
+            LinearLayout edit=row();
+            edit.setMinimumHeight(dp(44));
+            edit.addView(glyph("person",BLUE),size(18,18));
+            gap(edit,5);
+            author.setMaxWidth(dp(ui.compact ? 105 : 155));
+            edit.addView(limit(author,1));
+            gap(edit,4);
+            edit.addView(glyph("right",BLUE),size(14,14));
+            Runnable display=() -> {
+                author.setText(seller.isEmpty() ? "Продавец" : seller);
+                edit.setContentDescription(seller.isEmpty() ? "Указать продавца" : "Продавец · "+seller);
+            };
+            display.run();
+            tap(edit,() -> ui.edit("Продавец","Имя, необязательно",seller,InputType.TYPE_CLASS_TEXT |
+                    InputType.TYPE_TEXT_FLAG_CAP_WORDS,seller.isEmpty() ? null : "Убрать имя","",value -> {
+                        seller=value;
+                        display.run();
+                    }));
+            heading.addView(edit);
+            panel.addView(heading);
+            gap(panel,3);
+            panel.addView(methods);
+            ui.methods(methods,PAYMENTS,paymentIndex,this::select);
+            panel.addView(cash);
+            gap(cash,10);
+            LinearLayout receivedRow=row();
+            receivedRow.setMinimumHeight(dp(46));
+            receivedRow.setBackground(a.shape(CARD,0,14));
+            pad(receivedRow,12,6);
+            receivedRow.addView(paid,weight());
+            gap(receivedRow,6);
+            receivedRow.addView(glyph("edit",BLUE),size(17,17));
+            tap(receivedRow,() -> ui.edit("Наличные","Получено от покупателя, ₽",received,
+                    InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL,
+                    "Без сдачи","",value -> {
+                        if (!value.isEmpty()) SaleBook.kopecks(value);
+                        received=value;
+                        calculate();
+                    }));
+            cash.addView(receivedRow);
+            gap(cash,6);
+            LinearLayout bills=row();
+            for (String value:new String[]{"500","1000","2000","5000"}) {
+                if (bills.getChildCount()>0) gap(bills,6);
+                Button bill=link(value,() -> {received=value;calculate();});
+                bill.setBackground(a.shape(TINT,0,13));
+                bill.setContentDescription("Получено "+value+" ₽");
+                bills.addView(bill,weight());
+            }
+            cash.addView(bills);
+            gap(cash,6);
+            cash.addView(change);
+        }
+
+        private boolean isTransfer() {
+            return event && !replacing && CashRegister.TRANSFER.equals(PAYMENTS[paymentIndex]);
+        }
+
+        private void select(int chosen) {
+            if (paymentIndex!=chosen) {
+                paymentIndex=chosen;
+                received="";
+                ui.methods(methods,PAYMENTS,paymentIndex,this::select);
+                calculate();
+                if (cash.getVisibility()==View.VISIBLE) cash.post(() ->
+                        cash.requestRectangleOnScreen(new android.graphics.Rect(0,0,cash.getWidth(),cash.getHeight()),false));
+            }
+            if (recipient!=null && isTransfer() && confirm.isEnabled()) confirm.performClick();
+        }
+
+        private void draw() {
+            list.removeAllViews();
+            items.clear();
+            for (int i=0;i<cart.length();i++) {
+                JSONObject line=cart.optJSONObject(i);
+                JSONObject p=SaleBook.find(a.items("products"),line.optString("id"));
+                if (p==null) {cart.remove(i--);continue;}
+                int index=i;
+                SaleControls.Item item=ui.new Item(p,line,available(p),this::calculate,() -> {
+                    if (cart.length()==1 && (replacing || parked())) {askClear();return;}
+                    cart.remove(index);
+                    if (cart.length()==0) dialog.dismiss();
+                    else draw();
+                });
+                if (i>0) gap(list,10);
+                items.add(item);
+                list.addView(item.card);
+            }
+            if (cart.length()==0) list.addView(text("В чеке пока нет товаров",16,MUTED,false));
+            calculate();
+        }
+
+        private void calculate() {
+            boolean valid=true;
+            long units=0;
+            for (SaleControls.Item item:items) {
+                valid &= item.refresh();
+                units+=item.line.optInt("quantity");
+            }
+            count.setText(a.getString(R.string.sale_units,units));
+            if (!replacing) confirm.setText(isTransfer() ?
+                    (recipient==null ? "Подтвердить перевод" : "Показать QR") : "Записать продажу");
+            boolean isCash=event && CashRegister.CASH.equals(PAYMENTS[paymentIndex]);
+            cash.setVisibility(isCash ? View.VISIBLE : View.GONE);
+            saving.setVisibility(View.GONE);
+            problem.setVisibility(View.GONE);
+            change.setText("");
+            if (isCash) paid.setText(received.isEmpty() ? "Указать полученную сумму" : a.getString(R.string.sale_received,received));
+            boolean canPay=false, canPark=false;
+            try {
+                MarketOffers.Quote offer=MarketOffers.quote(cart,SaleBook.find(a.items("markets"),marketId));
+                for (int i=0;i<items.size();i++) items.get(i).amount(offer.discounts[i]);
+                total.setText(a.money(offer.total/100d));
+                if (offer.saving>0) {
+                    saving.setText(a.getString(R.string.sale_total_discount,a.money(offer.saving/100d)));
+                    saving.setVisibility(View.VISIBLE);
+                }
+                long delta=isCash ? CashRegister.change(offer.total,received) : 0;
+                if (isCash) {
+                    change.setTextColor(delta<0 ? ORANGE : OK);
+                    change.setText(delta==0 ? "Без сдачи" :
+                            a.getString(delta>0 ? R.string.sale_change : R.string.sale_shortfall,a.money(Math.abs(delta)/100d)));
+                }
+                canPark=!items.isEmpty();
+                canPay=canPark && valid && delta>=0;
+                if (!valid) {
+                    problem.setText("Количество превышает доступный остаток");
+                    problem.setVisibility(View.VISIBLE);
+                }
+            } catch (ArithmeticException | IllegalArgumentException | JSONException ex) {
+                for (SaleControls.Item item:items) item.amount(-1);
+                total.setText("—");
+                problem.setText("Проверьте цены и количество");
+                problem.setVisibility(View.VISIBLE);
+            }
+            park.setEnabled(canPark);
+            park.setAlpha(canPark ? 1f : .45f);
+            confirm.setEnabled(canPay);
+            confirm.setAlpha(canPay ? 1f : .45f);
+        }
+
+        private boolean parked() {
+            return event && SaleBook.find(MarketDrafts.list(a.market.current()),receiptId)!=null;
+        }
+
+        private void askClear() {
+            new MerchDialog.Builder(a).setTitle(replacing ? "Отменить исправление?" : "Очистить чек?")
+                    .setMessage(replacing ? "Записанная продажа останется без изменений." :
+                            parked() ? "Отложенный чек будет удалён." : "Все товары будут убраны из чека.")
+                    .setNegativeButton("Назад",null)
+                    .setPositiveButton(replacing ? "Отменить правку" : "Очистить",(d,w) -> {
+                        if (!current.equals(receiptId)) return;
+                        if (parked() && !a.editMarket(marketId,(data,m) -> MarketDrafts.remove(m,current))) return;
+                        boolean correction=replacing;
+                        clear();
+                        dialog.dismiss();
+                        a.market.go(correction ? "receipts" : "sell");
+                    }).show();
+        }
+
+        private void park() {
+            if (!dialog.isShowing() || !current.equals(receiptId)) return;
+            if (a.editMarket(marketId,(data,m) -> MarketDrafts.park(m,current,cart,paymentIndex,seller))) {
+                clear();
+                dialog.dismiss();
+                a.market.go("sell");
+                toast("Чек отложен. Товар спишется при оплате.");
+            }
+        }
+
+        private void finish() {
             if (!dialog.isShowing() || !current.equals(receiptId)) return;
             confirm.setEnabled(false);
-            readOptions.run();
             if (!a.checkout(receiptId,marketId,cart,event ? PAYMENTS[paymentIndex] : "",seller,replacing)) {
-                confirm.setEnabled(true);
+                calculate();
                 return;
             }
             boolean corrected=replacing;
@@ -369,35 +395,26 @@ final class SaleScreen extends StoreUi {
             dialog.dismiss();
             if (event) a.market.go(corrected ? "receipts" : "sell"); else a.showPage("home");
             toast(corrected ? "Чек исправлен" : "Продажа записана");
-        };
-        tap(confirm,() -> {
-            if (!confirm.isEnabled() || !dialog.isShowing()) return;
-            if (event && !replacing && CashRegister.TRANSFER.equals(PAYMENTS[paymentIndex])) {
-                confirm.setEnabled(false);
-                try {
-                    long due=MarketOffers.quote(cart,a.market.current()).total;
-                    String lines=cart.toString();
-                    transfer.collect(recipient,due,() -> {
-                        try {
-                            if (lines.equals(cart.toString()) && due==MarketOffers.quote(cart,a.market.current()).total) {
-                                finish.run();
-                                return;
-                            }
-                        } catch (Exception ignored) { /* Check changes before committing. */ }
-                        toast("Чек изменился. Проверьте сумму");
-                    },calculate);
-                } catch (Exception ex) {calculate.run();toast("Проверьте чек");}
-            } else finish.run();
-        });
-        dialog.show();
-    }
+        }
 
-    private void change(JSONObject line,int delta,Runnable redraw) {
-        try {
-            if (!line.has("priceKop")) {toast("Укажите цену");return;}
-            line.put("quantity",line.optInt("quantity")+delta);
-            redraw.run();
-        } catch (JSONException error) {toast("Проверьте количество");}
+        private void submit() {
+            if (!confirm.isEnabled() || !dialog.isShowing() || !current.equals(receiptId)) return;
+            if (!isTransfer()) {finish();return;}
+            confirm.setEnabled(false);
+            try {
+                long due=MarketOffers.quote(cart,a.market.current()).total;
+                String lines=cart.toString();
+                transfer.collect(recipient,due,() -> {
+                    try {
+                        if (lines.equals(cart.toString()) && due==MarketOffers.quote(cart,a.market.current()).total) {
+                            finish();
+                            return;
+                        }
+                    } catch (Exception ignored) { /* Check changes before committing. */ }
+                    toast("Чек изменился. Проверьте сумму");
+                },this::calculate);
+            } catch (Exception ex) {calculate();toast("Проверьте чек");}
+        }
     }
 
     void history(JSONObject product) { history(product,null); }

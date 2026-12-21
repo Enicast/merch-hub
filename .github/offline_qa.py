@@ -195,3 +195,61 @@ locate("Закончилось")
 tap("Закрыть")
 assert PACKAGE.encode() not in shell("logcat","-b","crash","-d")
 print("Confirmed light/dark editor, dates, notice, status, save/cancel and shared forms")
+
+
+def has_amount(page, value):
+    assert any("".join(n.get("text","").split()) == value+"₽" for n in page.iter("node")),value
+
+
+# Author checkout on the same isolated emulator. No real shops, accounts or transactions.
+shell("am","force-stop",PACKAGE)
+out=shell("am","instrument","-w","-e","scenario","checkout",PACKAGE+".test/ru.merchhub.prototype.OfflineFixture")
+assert b"checkout-ready" in out,out
+shell("am","start","-W","-n",PACKAGE+"/ru.merchhub.prototype.MainActivity")
+tab("Маркеты")
+tap("Открыть маркет Городской маркет")
+tap("Продолжить маркет")
+tap("Добавить в продажу · Кот в листьях")
+tap("Количество · Кот в листьях")
+tap("Весь остаток")
+tap("Готово")
+page=screen()
+has_amount(page,"2277")
+assert find(page,"Увеличить количество").get("enabled")=="false"
+shot("form-checkout")
+tap("Уменьшить количество")
+has_amount(screen(),"2178")
+tap("Увеличить количество")
+tap("Цена за штуку · Кот")
+locate("Цена из каталога")
+tap("Закрыть")
+tap("Наличные")
+tap("Получено 2000 ₽")
+assert locate("Записать продажу").get("enabled")=="false"
+tap("Получено 5000 ₽")
+page=screen()
+assert find(page,"Сдача") is not None
+assert find(page,"Записать продажу").get("enabled")=="true"
+shot("form-cash")
+tap("Карта")
+tap("Отложить")
+tap("Отложено · 1")
+tap("Кот в листьях × 23")
+has_amount(screen(),"2277")
+tap("Добавить товар")
+tap("Добавить в продажу · Веточка")
+has_amount(screen(),"2576")
+shot("form-multiple")
+tap("Убрать из чека · Веточка")
+tap("Очистить чек")
+tap("Назад")
+has_amount(screen(),"2277")
+tap("Перевод")
+tap("Подтвердить перевод")
+locate("Деньги получены")
+tap("Назад")
+tap("Карта")
+tap("Записать продажу")
+locate("Спросили +1")
+assert PACKAGE.encode() not in shell("logcat","-b","crash","-d")
+print("Confirmed owner checkout, stock bounds, change, parked cart, cancellation and sale")

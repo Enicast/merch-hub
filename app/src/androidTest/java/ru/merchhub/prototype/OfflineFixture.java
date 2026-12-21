@@ -12,8 +12,11 @@ import java.nio.charset.StandardCharsets;
 
 /** Test APK only. Start from the last successful connection of a disposable emulator. */
 public final class OfflineFixture extends Instrumentation {
+    private boolean checkout;
+
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        checkout=args!=null && "checkout".equals(args.getString("scenario"));
         start();
     }
 
@@ -22,6 +25,22 @@ public final class OfflineFixture extends Instrumentation {
         try {
             Context c=getTargetContext();
             if (!"ru.merchhub.app.debug".equals(c.getPackageName())) throw new IllegalStateException();
+            if (checkout) {
+                // Use the disposable demo created by the editor checks, with the same reserve as a real market.
+                android.content.SharedPreferences prefs=c.getSharedPreferences("merch_hub_native_v1",0);
+                JSONObject data=new JSONObject(prefs.getString("data","{}"));
+                JSONObject m=MarketStock.require(data,"m1");
+                java.util.Map<String,Integer> goods=new java.util.LinkedHashMap<>();
+                goods.put("p1",23);
+                goods.put("p2",2);
+                MarketStock.select(data,"m1",goods,true);
+                for (String id:goods.keySet()) MarketStock.pack(m,id,true);
+                MarketStock.start(data,"m1",System.currentTimeMillis());
+                if (!prefs.edit().putString("data",data.toString()).commit()) throw new IllegalStateException();
+                result.putString("result","checkout-ready");
+                finish(-1,result);
+                return;
+            }
             LauncherIconCheck.verify(c);
             String room=TeamSales.id();
             JSONObject product=new JSONObject().put("name","Значок").put("id","p").put("priceKop",25000).put("quantity",3);

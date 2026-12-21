@@ -209,6 +209,18 @@ public class MainActivity extends Activity {
                         line(canvas,5+7*i,21,8.5f+7*i,18);line(canvas,8.5f+7*i,18,12+7*i,21);
                     }
                     line(canvas,8,8,16,8);line(canvas,8,12,14,12);break;
+                case "cash":
+                    canvas.drawRoundRect(2,5,22,19,3,3,stroke);
+                    canvas.drawCircle(12,12,3,stroke);
+                    line(canvas,5.5f,12,5.5f,12.1f);line(canvas,18.5f,12,18.5f,12.1f);break;
+                case "transfer":
+                    line(canvas,3,8,21,8);line(canvas,16,3,21,8);
+                    line(canvas,21,16,3,16);line(canvas,3,16,8,21);break;
+                case "trash":
+                    line(canvas,3,6,21,6);
+                    canvas.drawRoundRect(9,3,15,6,1,1,stroke);
+                    canvas.drawRoundRect(6,6,18,21,2,2,stroke);
+                    line(canvas,10,10,10,17);line(canvas,14,10,14,17);break;
                 case "pay":
                     canvas.drawRoundRect(2,5,22,19,3,3,stroke);
                     line(canvas,2,10,22,10);line(canvas,6,15,11,15);break;
