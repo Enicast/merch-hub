@@ -22,19 +22,29 @@ final class TeamSync {
     private final Handler timer=new Handler(Looper.getMainLooper());
     private final Set<String> sending=new HashSet<>();
     private final Map<String,String> errors=new HashMap<>();
-    private final Set<String> muted=new HashSet<>();
+    private final android.content.SharedPreferences dismissed;
     private boolean running;
     final CloudSession guest;
     static final String OFFLINE="Нет связи · продажи сохраняются на телефоне";
 
-    TeamSync(MainActivity a) {this.a=a; guest=new CloudSession(a,true);}
+    TeamSync(MainActivity a) {
+        this.a=a;
+        guest=new CloudSession(a,true);
+        dismissed=a.getSharedPreferences("dismissed-alerts",0);
+    }
 
     String helper() {return a.getSharedPreferences("team",0).getString("room","");}
     boolean setHelper(String room) {return a.getSharedPreferences("team",0).edit().putString("room",room).commit();}
     void leave() {guest.clear();setHelper("");}
     String error(String room) {return errors.get(room);}
-    void hide(String room) {muted.add(room);}
-    boolean muted(String room) {return muted.contains(room);}
+    void hide(String room) {dismissed.edit().putString(room,error(room)).apply();}
+    boolean muted(String room) {
+        String problem=error(room);
+        return problem!=null && problem.equals(dismissed.getString(room,null));
+    }
+    private void resetAlert(String room) {
+        if (dismissed.contains(room)) dismissed.edit().remove(room).apply();
+    }
     String token(boolean helper) throws Exception {return (helper ? guest : new CloudSession(a)).read();}
 
     private AtomicFile file(String room) {
@@ -67,10 +77,10 @@ final class TeamSync {
         }
     }
 
-    void clear(String room) {file(room).delete();errors.remove(room);muted.remove(room);}
+    void clear(String room) {file(room).delete();errors.remove(room);resetAlert(room);}
 
     void init(String room,JSONObject state) throws Exception {
-        if (read(room)!=null) {errors.remove(room); muted.remove(room);return;}
+        if (read(room)!=null) {errors.remove(room); resetAlert(room);return;}
         if (file(room).getBaseFile().exists() ||
                 !write(room,new JSONObject().put("state",state).put("pending",new JSONArray()))) throw new IOException();
     }
@@ -162,7 +172,6 @@ final class TeamSync {
     private void failure(String room,String message) {
         sending.remove(room);
         if (a.isDestroyed() || a.isFinishing()) return;
-        if (!message.equals(errors.get(room))) muted.remove(room);
         errors.put(room,message);
         if (a.shared!=null && a.shared.room.equals(room)) a.shared.render();
     }
@@ -186,7 +195,7 @@ final class TeamSync {
             log.put("pending",pending).put("state",state);
             if (!write(room,log)) throw new IllegalStateException();
             errors.remove(room);
-            muted.remove(room);
+            resetAlert(room);
             if (market!=null && state.optBoolean("ended") && !more && pending.length()==0) {
                 if (a.editMarket(market,(data,m) -> {
                     MarketStock.ensure(room.equals(m.optString("teamId")),"Проверьте маркет");
