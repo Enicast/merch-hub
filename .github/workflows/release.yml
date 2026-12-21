@@ -66,7 +66,7 @@ jobs:
           adb shell ping -c 1 -W 2 api.github.com || true
           adb shell ping -c 1 -W 2 github.com || true
           adb shell dumpsys connectivity | grep -E 'VALIDATED|DnsAddresses' | cut -c 1-210 | head -10 || true
-      - name: Launch app and check update control
+      - name: Check tab alignment, account navigation and update control
         run: |
           set -euo pipefail
           adb install merch-hub-*.apk
@@ -96,10 +96,28 @@ jobs:
               return screen()
           home = ET.parse("home.xml").getroot()
           assert find(home,"Проверить обновления") is None
-          account = tap(home,"Мой аккаунт")
+          def title_position(page,label):
+              candidates = [n for n in page.iter("node") if n.get("text")==label]
+              assert candidates, label
+              coords = [tuple(map(int,re.findall(r'\d+',n.get("bounds")))) for n in candidates]
+              x,y,_,_ = min(coords,key=lambda box: box[1])
+              print(label,x,y)
+              return x,y
+          anchor = title_position(home,"Сегодня")
+          page = home
+          for label in ("Каталог","Полки","Маркеты","Ещё"):
+              assert find(page,"Мой аккаунт") is None
+              assert not any("Изменить название" in n.get("content-desc","") for n in page.iter("node"))
+              page = tap(page,label)
+              assert title_position(page,label)==anchor, label
+          more = page
+          with open("more.png","wb") as screenshot:
+              subprocess.run(["adb","exec-out","screencap","-p"],stdout=screenshot,check=True)
+          account = tap(more,"Мой аккаунт")
           assert find(account,"Логин") is not None
-          home = tap(account,"Назад")
-          more = tap(home,"Ещё")
+          more = tap(account,"Назад")
+          assert find(more,"Мой аккаунт") is not None
+          assert title_position(more,"Ещё")==anchor
           settings = tap(more,"Настройки")
           assert find(settings,"Название") is not None
           themes = tap(settings,"Тема")
@@ -127,6 +145,7 @@ jobs:
           name: android-release-check
           path: |
             home.png
+            more.png
             settings.png
             home.xml
             update.png

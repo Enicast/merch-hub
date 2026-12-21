@@ -260,6 +260,13 @@ class StoreUi {
         parent.addView(r);
         return field;
     }
+    // Keep tab titles on the same baseline with or without the add button.
+    LinearLayout tabHeading(String label, View action) {
+        LinearLayout title=heading(label,null,action);
+        title.setMinimumHeight(dp(46));
+        return title;
+    }
+
     LinearLayout heading(String label, Runnable back, View trailing) {
         LinearLayout bar = row();
         if (back != null) {

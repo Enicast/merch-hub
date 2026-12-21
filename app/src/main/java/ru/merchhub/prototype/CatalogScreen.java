@@ -218,7 +218,7 @@ final class CatalogScreen extends StoreUi {
 
     View create() {
         LinearLayout page = page();
-        page.setPadding(dp(16),dp(10),dp(16),0);
+        page.setPadding(page.getPaddingLeft(),picking() ? dp(10) : page.getPaddingTop(),page.getPaddingRight(),0);
         LinearLayout chips = row();
         Products products = new Products();
         Runnable refresh = () -> {
@@ -228,7 +228,7 @@ final class CatalogScreen extends StoreUi {
         };
         if (marketSale!=null) page.setPadding(dp(16),0,dp(16),0);
         else if (shelf!=null) page.addView(text("Новая поставка",29,INK,true));
-        else if (!picking()) page.addView(heading("Каталог",null,circle("plus","Добавить товар",true,
+        else if (!picking()) page.addView(tabHeading("Каталог",circle("plus","Добавить товар",true,
                 () -> a.productDialog(null,refresh))));
         else {
             page.addView(text("Что взять",25,INK,true));

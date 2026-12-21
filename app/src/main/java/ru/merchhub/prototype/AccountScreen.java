@@ -18,7 +18,7 @@ final class AccountScreen extends StoreUi {
         profile = a.getSharedPreferences("profile",0);
     }
 
-    View avatar(int size) {
+    private View avatar(int size) {
         String file=profile.getString("photo","");
         String name=profile.getString("name","");
         View view;
@@ -37,6 +37,27 @@ final class AccountScreen extends StoreUi {
         view.setBackground(a.shape(TINT,0,size/2));
         view.setClipToOutline(true);
         return view;
+    }
+
+    View menuItem() {
+        LinearLayout card=row(), labels=column();
+        card.setBackground(a.shape(CARD,0,20));
+        pad(card,14,14);
+        View photo=avatar(48);
+        photo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(photo,size(48,48));
+        gap(card,12);
+        labels.addView(text("Мой аккаунт",18,INK,true));
+        gap(labels,3);
+        String detail=profile.getString("name","");
+        if (detail.isEmpty()) detail=profile.getString("login","");
+        if (detail.isEmpty()) detail="Фото, имя и логин";
+        labels.addView(limit(text(detail,14,MUTED,false),1));
+        card.addView(labels,weight());
+        gap(card,8);
+        card.addView(glyph("right",MUTED),size(18,18));
+        tap(card,() -> a.showPage("account"));
+        return card;
     }
 
     View create() {

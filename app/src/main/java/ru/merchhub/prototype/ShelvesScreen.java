@@ -99,9 +99,7 @@ final class ShelvesScreen extends StoreUi {
 
     View create() {
         LinearLayout page=page(), rows=group(), tabs=row(), sum=group();
-        page.addView(new TodayScreen(a).storeHeader("shelves"));
-        gap(page,10);
-        page.addView(heading("Полки",null,circle("plus","Добавить полку",true,() -> form(null))));
+        page.addView(tabHeading("Полки",circle("plus","Добавить полку",true,() -> form(null))));
         gap(page,12);
         JSONArray shelves=a.visible("shelves");
         class Filter implements Runnable {

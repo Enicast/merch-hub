@@ -47,7 +47,6 @@ import java.util.function.Consumer;
 public class MainActivity extends Activity {
     private static final String STORE = "merch_hub_native_v1";
     private static final int EXPORT_REQUEST = 201, PHOTO_REQUEST = 202;
-    private String accountOrigin = "home";
     private StoreUi ui;
     private CatalogScreen catalog;
     private ProductPhotos photos;
@@ -74,7 +73,6 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(PAPER);
         getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                 | (android.os.Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
-        if (bundle != null) accountOrigin = bundle.getString("accountOrigin","home");
         if (bundle != null) { pendingExport=bundle.getString("pendingExport"); current=bundle.getString("current", "home"); }
         try {
             String saved=getSharedPreferences(STORE, MODE_PRIVATE).getString("data", null);
@@ -390,10 +388,6 @@ public class MainActivity extends Activity {
         MarketsScreen.select(m);
         showPage("markets");
     }
-    void openAccount() {
-        accountOrigin = current;
-        showPage("account");
-    }
     public void showPage(String key) {
         current = key;
         body.removeAllViews();
@@ -679,7 +673,6 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("current",current);
-        out.putString("accountOrigin",accountOrigin);
         out.putString("pendingExport",pendingExport);
         out.putString("detailId",detailId);
         out.putString("detailOrigin",detailOrigin);
@@ -733,13 +726,13 @@ public class MainActivity extends Activity {
         } catch (Exception e) {ui.toast("Не удалось подготовить таблицу");}
     }
     @Override public void onBackPressed() {
-        if ("account".equals(current)) {showPage(accountOrigin);return;}
         if ("supply".equals(current)) {supply.back();return;}
         if ("session".equals(current)) {market.back();return;}
         if ("markets".equals(current) && MarketsScreen.goBack(this)) return;
         if ("product".equals(current)) returnFromProduct();
         else if ("shelf".equals(current)) shelves.back();
-        else if ("production".equals(current) || "archive".equals(current) || "settings".equals(current)) showPage("more");
+        else if ("production".equals(current) || "archive".equals(current)
+                || "settings".equals(current) || "account".equals(current)) showPage("more");
         else if (!"home".equals(current)) showPage("home");
         else super.onBackPressed();
     }

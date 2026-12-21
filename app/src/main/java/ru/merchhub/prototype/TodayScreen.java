@@ -62,29 +62,9 @@ final class TodayScreen extends StoreUi {
                 }).setNegativeButton("Отмена",null).show();
     }
 
-    LinearLayout storeHeader(String page) {
-        LinearLayout bar = row();
-        LinearLayout store = row();
-        store.addView(glyph("store",BLUE),size(25,25));
-        gap(store,8);
-        store.addView(limit(text(a.shopName(),18,INK,true),1),weight());
-        store.setMinimumHeight(dp(48));
-        tap(store,() -> rename(page));
-        store.setContentDescription(a.shopName()+". Изменить название");
-        bar.addView(store,weight());
-        gap(bar,8);
-        View avatar = new AccountScreen(a).avatar(48);
-        avatar.setContentDescription("Мой аккаунт");
-        tap(avatar,a::openAccount);
-        bar.addView(avatar,size(48,48));
-        return bar;
-    }
-
     View home() {
         LinearLayout page = page();
-        page.addView(storeHeader("home"));
-        gap(page,10);
-        page.addView(title("Сегодня"));
+        page.addView(tabHeading("Сегодня",null));
         gap(page,3);
         String date = new SimpleDateFormat("EEEE, d MMMM",new Locale("ru")).format(new Date());
         page.addView(text(Character.toUpperCase(date.charAt(0))+date.substring(1),15,MUTED,false));
@@ -282,7 +262,9 @@ final class TodayScreen extends StoreUi {
 
     View more() {
         LinearLayout page = page();
-        page.addView(title("Ещё"));
+        page.addView(tabHeading("Ещё",null));
+        gap(page,12);
+        page.addView(new AccountScreen(a).menuItem());
         gap(page,16);
         LinearLayout features = group();
         entry(features,"box",0xff8151d0,"Производство","Типографии, коллективные заказы, тиражи",

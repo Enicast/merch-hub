@@ -79,9 +79,16 @@ public final class MarketsScreen {
         edit(a,null);
     }
     public static View create(MainActivity a){
-        LinearLayout root=col(a);int p=dp(a,18);root.setPadding(p,dp(a,15),p,dp(a,24));
+        LinearLayout root=a.page();
         JSONObject selected=findMarket(a,selectedMarketId);
-        if(selected!=null) renderDetail(a,root,selected); else {selectedMarketId=null;renderList(a,root);}
+        if (selected!=null) {
+            int p=dp(a,18);
+            root.setPadding(p,dp(a,15),p,dp(a,24));
+            renderDetail(a,root,selected);
+        } else {
+            selectedMarketId=null;
+            renderList(a,root);
+        }
         return scroll(a,root);
     }
 
@@ -98,11 +105,9 @@ public final class MarketsScreen {
     private static String today(){return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());}
     private static void setSegment(MainActivity a,Button b,boolean selected){b.setTextSize(14);b.setTextColor(selected?ON_ACCENT:INK);b.setBackground(shape(a,selected?BLUE:StoreUi.CARD,selected?0:LINE,18));}
     private static void renderList(MainActivity a,LinearLayout root){
-        TodayScreen ui = new TodayScreen(a);
-        root.addView(ui.storeHeader("markets"));
-        ui.gap(root,10);
-        root.addView(ui.heading("Маркеты",null,ui.circle("plus","Добавить маркет",true,() -> add(a))));
-        ui.gap(root,14);
+        StoreUi ui = new StoreUi(a);
+        root.addView(ui.tabHeading("Маркеты",ui.circle("plus","Добавить маркет",true,() -> add(a))));
+        ui.gap(root,12);
         LinearLayout modes=new LinearLayout(a);modes.setPadding(dp(a,3),dp(a,3),dp(a,3),dp(a,3));modes.setBackground(shape(a,StoreUi.CARD,LINE,21));
         Button list=button(a,"☰  Список",!calendarMode,v->{calendarMode=false;calendarDate="";a.showPage("markets");});
         Button cal=button(a,"▦  Календарь",calendarMode,v->{calendarMode=true;calendarDate="";a.showPage("markets");});setSegment(a,list,!calendarMode);setSegment(a,cal,calendarMode);
