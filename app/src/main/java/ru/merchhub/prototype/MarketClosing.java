@@ -441,8 +441,9 @@ final class MarketClosing extends StoreUi {
                 .append("\nТовары ").append(money(r.revenue-r.sketchKop))
                 .append("\nСкетчи ").append(money(r.sketchKop))
                 .append("\nНаличные ").append(money(till.cash))
-                .append("\nКарта ").append(money(till.card))
-                .append("\nСБП ").append(money(till.transfer))
+                .append("\nПеревод ").append(money(till.transfer))
+                .append(till.qr>0 ? "\nQR "+money(till.qr) : "")
+                .append(till.card>0 ? "\nКарта "+money(till.card) : "")
                 .append("\nРасходы ").append(money(r.spent))
                 .append("\nСебестоимость проданного ").append(money(r.cost))
                 .append("\nАренда стола ").append(money(r.table));

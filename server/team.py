@@ -255,12 +255,15 @@ def create(db, room, actor, data, now):
     if extended:
         db.execute("INSERT INTO booth VALUES(?,?,?,?)",(room,m.encode(deals),m.encode(photos),b"[]"))
         if "transfer" in data:
-            info=data["transfer"]
-            if (not isinstance(info,dict) or set(info)!={"phone","name","bank"}
-                    or not re.fullmatch(r"79[0-9]{9}",m.text(info["phone"],11))):
-                raise m.Problem(400,"invalid_recipient")
-            recipient={k:m.text(v,40) for k,v in info.items()}
-            db.execute("INSERT INTO recipients VALUES(?,?)",(room,m.encode(recipient)))
+            set_recipient(db,room,data["transfer"])
+
+
+def set_recipient(db,room,info):
+    if (not isinstance(info,dict) or set(info)!={"phone","name","bank"}
+            or not re.fullmatch(r"79[0-9]{9}",m.text(info["phone"],11))):
+        raise m.Problem(400,"invalid_recipient")
+    recipient={k:m.text(v,40) for k,v in info.items()}
+    db.execute("INSERT OR REPLACE INTO recipients VALUES(?,?)",(room,m.encode(recipient)))
 
 
 def join(db, data, now):
@@ -327,7 +330,7 @@ def sale(db, team, sender, label, data, now):
     m.capacity(db)
     m.limit(db, "sales:" + room, 300, 60, now)
     cart, method = data.get("cart"), data.get("payment")
-    if method not in ("Карта","Наличные","СБП") or not isinstance(cart, list) or not 1 <= len(cart) <= 200:
+    if method not in ("Карта","Наличные","СБП","QR") or not isinstance(cart, list) or not 1 <= len(cart) <= 200:
         raise m.Problem(400, "invalid_sale")
     goods = json.loads(team["items"])
     seen = set()
@@ -357,7 +360,7 @@ def sale(db, team, sender, label, data, now):
 
 
 def dispatch(db, method, path, auth, data, now):
-    match = re.fullmatch(r"/teams/([a-f0-9]{32})/(open|state/[0-9]{1,10}|invite|kick|leave|sale|chat|end|photos|ready|board|give|demand|restock)", path)
+    match = re.fullmatch(r"/teams/([a-f0-9]{32})/(open|state/[0-9]{1,10}|invite|kick|leave|sale|chat|end|photos|ready|board|give|demand|restock|recipient)", path)
     if not match:
         raise m.Problem(404, "not_found")
     room, action = match.groups()
@@ -401,6 +404,14 @@ def dispatch(db, method, path, auth, data, now):
         if owner and action=="ready":
             raise m.Problem(403,"helper_only")
         return booth_action(db,team,sender,action,data,now)
+    if action == "recipient":
+        if set(data)-{"transfer"} or not db.execute("SELECT 1 FROM booth WHERE room=?",(room,)).fetchone():
+            raise m.Problem(400,"invalid_recipient")
+        if "transfer" in data:
+            set_recipient(db,room,data["transfer"])
+        else:
+            db.execute("DELETE FROM recipients WHERE room=?",(room,))
+        return {"ok":True}
     if action == "restock":
         return restock(db,team,data,now)
     if action == "invite":

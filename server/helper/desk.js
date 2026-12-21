@@ -1,12 +1,17 @@
 "use strict";
 // Monetary fields are integer kopecks, including the per-line distribution of a bundle.
 const Desk = (() => {
-    const methods = ["Карта","Наличные","СБП"];
+    // Index zero belongs to card drafts made by older versions.
+    const methods = [null,"Наличные","СБП","QR"];
+    function method(data) {
+        const value=data.cart.method;
+        return value===1 || (value===3 && data.state?.transfer) ? value : 2;
+    }
     function requireValue(ok, message) { if (!ok) throw new Error(message); }
     function id() {
         return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2,"0")).join("");
     }
-    function cart() {return {id:id(), lines:[], method:0, cash:null};}
+    function cart() {return {id:id(), lines:[], method:2, cash:null};}
     function session(name, auth) {
         return {name, room:auth.room, token:auth.token, pending:[], drafts:[], cart:cart(), state:null,
             last:0, blocked:false, seen:0};
@@ -85,19 +90,21 @@ const Desk = (() => {
         const offer=quote(data);
         requireValue(offer.valid, "Проверьте остатки и количество");
         requireValue(offer.change>=0, "Недостаточно наличных");
-        return {snapshot:JSON.stringify(data.cart), due:offer.due, saving:offer.saving};
+        return {snapshot:JSON.stringify(data.cart), due:offer.due, saving:offer.saving,
+            recipient:method(data)===3 ? JSON.stringify(data.state.transfer) : null};
     }
     function record(data, confirmed) {
         const {cart:check}=data;
-        const transfer=check.method===2;
+        const selected=method(data), transfer=selected!==1;
         requireValue(!data.blocked && !data.state.ended, "Смена недоступна");
         // Stock may have changed on another phone while the customer was paying.
         // A confirmed transfer keeps the exact previously checked lines and price.
         if (transfer) requireValue(confirmed && confirmed.snapshot===JSON.stringify(check) &&
+            confirmed.recipient===(selected===3 ? JSON.stringify(data.state.transfer) : null) &&
             quote(data).due===confirmed.due, "Проверьте перевод заново");
         const offer=transfer ? confirmed : prepare(data);
         requireValue(!data.pending.some(x => x.request===check.id), "Чек уже записан");
-        data.pending.push({request:check.id, time:Date.now(), payment:methods[check.method],
+        data.pending.push({request:check.id, time:Date.now(), payment:methods[selected],
             cart:check.lines, saving:offer.saving});
         data.cart=cart();
     }
@@ -113,6 +120,6 @@ const Desk = (() => {
         url.hash=new URLSearchParams({p:recipient.phone,k:String(kop),b:recipient.bank,n:recipient.name}).toString();
         return url.href;
     }
-    return {methods, id, cart, session, stock, quantity, quote, park, resume, prepare, record, apply, payLink, requireValue};
+    return {methods, method, id, cart, session, stock, quantity, quote, park, resume, prepare, record, apply, payLink, requireValue};
 })();
 if (typeof module!=="undefined") module.exports=Desk;

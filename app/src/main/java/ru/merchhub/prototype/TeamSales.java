@@ -34,7 +34,7 @@ final class TeamSales {
 
     /** Consume the draft and queue the sale in one atomic journal write. */
     static boolean enqueue(JSONObject log,JSONObject ticket,boolean confirmedTransfer) throws JSONException {
-        if (confirmedTransfer && !CashRegister.TRANSFER.equals(ticket.optString("payment"))) return false;
+        if (confirmedTransfer && !CashRegister.bank(ticket.optString("payment"))) return false;
         JSONObject state=log.getJSONObject("state");
         JSONArray queue=log.getJSONArray("pending");
         if (log.optBoolean("closing") || state.optBoolean("ended")) return false;

@@ -176,19 +176,30 @@ final class TeamSync {
         if (!helper && (m==null || !room.equals(m.optString("teamId")))) return;
         long cursor=helper ? 0 : m.optLong("teamSeq");
         JSONArray board,files=new JSONArray();
-        JSONObject addition;
+        JSONObject addition,recipient;
         try {
             board=helper ? null : SketchBook.publicQueue(m);
             JSONObject state=log.getJSONObject("state");
             addition=!helper && TeamStock.waiting(state) ? TeamStock.upload(state,a.items("products"),files) : null;
+            recipient=null;
+            if (!helper && state.optInt("version")==2 && !log.optBoolean("closing")) {
+                Transfer setting=new TransferUi(a).active();
+                if (!Transfer.same(setting,Transfer.read(state.optJSONObject("transfer")))) {
+                    recipient=new JSONObject();
+                    if (setting!=null) recipient.put("transfer",setting.data());
+                }
+            }
         }
         catch (Exception ex) {failure(room,"Проверьте товары и очередь скетчей");return;}
+        final JSONObject changeRecipient=recipient;
         String url="/teams/"+room+"/";
         sending.add(room);
         new Thread(() -> {
             JSONArray sent=new JSONArray();
             try {
                 String token=token(helper);
+                if (changeRecipient!=null)
+                    HubApi.call(token,"POST",url+"recipient",changeRecipient);
                 if (addition!=null)
                     HubApi.call(token,"POST",url+"restock",TeamPhotos.upload(a,addition,files));
                 for (int i=0;i<Math.min(30,queue.length());i++) {

@@ -29,7 +29,7 @@ final class TeamScreen extends StoreUi {
     private final EditText message;
     private JSONArray cart=new JSONArray();
     private String receiptId=TeamSales.id();
-    private int paymentIndex;
+    private int paymentIndex=2;
     private Checkout checkout;
     private JSONObject journal;
     private int tab, seen;
@@ -165,7 +165,7 @@ final class TeamScreen extends StoreUi {
         label.setText(state.optString("name"));
         int n=pending.length();
         String hint=(owner ? "Автор" : "Помощник")+"  ·  "+(n==0 ? "Очередь пуста" : "К отправке · "+n);
-        if (owner && TeamStock.waiting(state)) hint="Синхронизация товаров…";
+        if (owner && TeamStock.waiting(state)) hint=n==0 ? "Отправляем товары…" : "К отправке · "+n+" и товары";
         indicator.setText(hint);
         indicator.setTextColor(n==0 ? MUTED : ORANGE);
         warning.removeAllViews();
@@ -185,7 +185,10 @@ final class TeamScreen extends StoreUi {
                 MarketDrafts.list(log).toString()+log.optBoolean("closing")+tab+error;
         if (previous.equals(signature) && tab!=2) return;
         previous=signature;
-        if (checkout!=null) checkout.refreshStock();
+        if (checkout!=null) {
+            checkout.updateRecipient(recipient(state));
+            checkout.refreshStock();
+        }
         grid.setVisibility(View.GONE);
         zoneBar.removeAllViews();
         scroller.setVisibility(View.VISIBLE);
@@ -328,7 +331,7 @@ final class TeamScreen extends StoreUi {
     private void clearCart() {
         cart=new JSONArray();
         receiptId=TeamSales.id();
-        paymentIndex=0;
+        paymentIndex=2;
     }
 
     private void drafts() {
@@ -339,7 +342,7 @@ final class TeamScreen extends StoreUi {
                     try {
                         JSONArray lines=new JSONArray(draft.getJSONArray("cart").toString());
                         receiptId=draft.getString("id");
-                        paymentIndex=Math.min(SaleSheet.PAYMENTS.length-1,Math.max(0,draft.optInt("method")));
+                        paymentIndex=CashRegister.restored(draft.optInt("method"),recipient(journal.optJSONObject("state"))!=null,false);
                         cart=lines;
                         render();
                         review();
@@ -360,12 +363,16 @@ final class TeamScreen extends StoreUi {
         checkout.show();
     }
 
+    private Transfer recipient(JSONObject state) {
+        return owner ? new TransferUi(a).active() : Transfer.read(state.optJSONObject("transfer"));
+    }
+
     private final class Checkout extends SaleSheet {
         private final String currentId=receiptId;
 
         Checkout(JSONObject state) {
             super(TeamScreen.this.a,cart,Mode.TEAM,paymentIndex,owner ? "Автор" : TeamScreen.this.a.team.helperName(),
-                    Transfer.read(state.optJSONObject("transfer")));
+                    TeamScreen.this.recipient(state));
         }
 
         @Override JSONObject market() {return journal==null ? null : journal.optJSONObject("state");}
@@ -413,7 +420,7 @@ final class TeamScreen extends StoreUi {
         }
         @Override void finish(MarketOffers.Quote offer) throws JSONException {
             JSONObject ticket=TeamSales.ticket(currentId,cart,paymentMethod()).put("saving",offer.saving);
-            if (!a.team.sell(room,market,ticket,CashRegister.TRANSFER.equals(paymentMethod()))) {
+            if (!a.team.sell(room,market,ticket,CashRegister.bank(paymentMethod()))) {
                 toast("Чек не записан. Проверьте остатки и место на телефоне.");
                 render();
                 return;

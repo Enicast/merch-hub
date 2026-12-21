@@ -37,6 +37,29 @@ public class CashRegisterTest {
         assertEquals(2510,register(data).card);
     }
 
+    @Test public void hiddenQrAndOldDraftsDefaultToManualTransfer() {
+        assertArrayEquals(new int[]{2,1},CashRegister.choices(false));
+        assertArrayEquals(new int[]{2,3,1},CashRegister.choices(true));
+        assertEquals(2,CashRegister.restored(0,true,false));
+        assertEquals(2,CashRegister.restored(3,false,false));
+        assertEquals(3,CashRegister.restored(3,true,false));
+        assertEquals(1,CashRegister.restored(1,false,false));
+        assertEquals(0,CashRegister.restored(0,false,true));
+        assertEquals(3,CashRegister.restored(3,false,true));
+    }
+
+    @Test public void separateTotalsWithCardHistory() throws Exception {
+        JSONObject data=pay(start(),"a",CashRegister.QR,200L,false);
+        data=pay(data,"b",CashRegister.TRANSFER,300L,false);
+        data=pay(data,"c",CashRegister.CARD,400L,false);
+        CashRegister totals=register(data);
+        assertEquals(2510,totals.qr);
+        assertEquals(2510,totals.transfer);
+        assertEquals(2510,totals.card);
+        assertEquals(0,totals.cash);
+        assertEquals(0,totals.other);
+    }
+
     @Test public void money() throws Exception {
         long total=CashRegister.total(cart());
         assertEquals(2510,total);

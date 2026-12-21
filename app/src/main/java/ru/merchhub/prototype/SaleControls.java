@@ -52,13 +52,14 @@ final class SaleControls extends StoreUi {
         return item;
     }
 
-    void methods(LinearLayout bar,String[] options,int selected,java.util.function.IntConsumer onSelect) {
-        String[] icons={"pay","cash","transfer"};
+    void methods(LinearLayout bar,boolean qr,int selected,java.util.function.IntConsumer onSelect) {
+        String[] icons={"","cash","transfer","qr"};
+        int[] options=CashRegister.choices(qr);
         bar.removeAllViews();
         for (int i=0;i<options.length;i++) {
-            int index=i;
-            boolean chosen=i==selected;
-            String label=TransferUi.label(options[i]);
+            int index=options[i];
+            boolean chosen=index==selected;
+            String label=TransferUi.label(CashRegister.METHODS[index]);
             int color=chosen ? BLUE : MUTED;
             LinearLayout tile=column();
             tile.setGravity(Gravity.CENTER);
@@ -67,7 +68,7 @@ final class SaleControls extends StoreUi {
             tile.setSelected(chosen);
             tile.setContentDescription(label);
             tile.setBackground(a.shape(chosen ? TINT : CARD,chosen ? BLUE : 0,17));
-            tile.addView(glyph(icons[i],color),size(24,24));
+            tile.addView(glyph(icons[index],color),size(24,24));
             gap(tile,5);
             TextView caption=text(label,compact ? 12 : 14,color,true);
             caption.setGravity(Gravity.CENTER);

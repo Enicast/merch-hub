@@ -418,7 +418,13 @@ final class MarketMode extends StoreUi {
 
     private void invite(JSONObject m) {
         select(m.optString("id"));
-        if (!m.has("teamId") && sale.hasItems()) {toast("Сначала завершите чек или отложите его");return;}
+        if (!m.has("teamId") && sale.hasItems()) {
+            new MerchDialog.Builder(a).setTitle("Код маркета")
+                    .setMessage("Перед подключением помощника завершите текущую продажу или отложите чек. После этого нажмите «Код маркета» → «Создать код».")
+                    .setPositiveButton("Открыть чек",(d,w) -> {go("sell");sale.start(null);})
+                    .setNegativeButton("Назад",null).show();
+            return;
+        }
         new MarketInvite(a,id).show();
     }
 
@@ -469,7 +475,7 @@ final class MarketMode extends StoreUi {
         pad(choices,4,4);
         String[] pages={"sell","receipts","cash","stock"};
         String[] labels={"Продажа","Чеки","Касса","Остатки"};
-        String[] icons={"brand","receipt","pay","box"};
+        String[] icons={"brand","receipt","cash","box"};
         for (int i=0;i<pages.length;i++) {
             String dest=pages[i];
             boolean active=screen.equals(dest);
@@ -624,7 +630,7 @@ final class MarketMode extends StoreUi {
         String time=new SimpleDateFormat("HH:mm",Locale.ROOT).format(new Date(check.optLong("time")));
         String who=check.optString("seller");
         String changed=check.has("versions") ? " · исправлен" : "";
-        metric(panel,time+" · "+check.optString("payment")+changed,a.money(check.optLong("totalKop")/100d),BLUE);
+        metric(panel,time+" · "+TransferUi.label(check.optString("payment"))+changed,a.money(check.optLong("totalKop")/100d),BLUE);
         if (!who.isEmpty()) metric(panel,"Продавец",who,INK);
         JSONArray lines=check.optJSONArray("lines");
         for (int j=0;j<lines.length();j++) {

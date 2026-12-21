@@ -134,12 +134,12 @@ final class TransferUi extends StoreUi {
         EditText name=labeledField(form,"Имя получателя для сверки",t==null ? "" : t.name,false);
         name.setHint("Как в банке, например Анна К.");
         gap(form,12);
-        form.addView(text("Проверьте привязку номера в банке. Реквизиты видны каждому, кто сканирует код. При запуске совместной кассы они передаются помощникам через сервер и закрепляются до конца смены. Новые настройки действуют со следующей смены.",14,MUTED,false));
+        form.addView(text("Проверьте привязку номера в банке. Реквизиты видны каждому, кто сканирует код. При включении QR реквизиты передаются помощникам в ваших открытых сменах. Изменения, включая отключение, вступают в силу у помощников после синхронизации.",14,MUTED,false));
         MerchDialog.Builder builder=new MerchDialog.Builder(a).setTitle("Переводы по QR").setView(form)
                 .setPositiveButton("Сохранить",null).setNegativeButton("Отмена",null);
         if (t!=null) builder.setNeutralButton("Удалить реквизиты",(d,w) ->
                 new MerchDialog.Builder(a).setTitle("Удалить реквизиты с телефона?")
-                        .setMessage("Для уже открытой совместной кассы они сохранятся до конца смены.")
+                        .setMessage("У помощников QR исчезнет после синхронизации.")
                         .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(x,y) -> {
                             prefs.edit().remove(key).remove(key+":enabled").apply();
                             a.showPage("settings");
@@ -183,7 +183,7 @@ final class TransferUi extends StoreUi {
         return view;
     }
 
-    void collect(Transfer recipient,long kop,Runnable received,Runnable closed) {
+    MerchDialog collect(Transfer recipient,long kop,Runnable received,Runnable closed) {
         LinearLayout form=column();
         form.setGravity(Gravity.CENTER_HORIZONTAL);
         pad(form,16,6);
@@ -204,7 +204,7 @@ final class TransferUi extends StoreUi {
             form.addView(text(recipient.bank+"  ·  "+recipient.name,16,BLUE,true));
         } else form.addView(text("Обычный перевод по реквизитам продавца",16,INK,false));
         gap(form,10);
-        form.addView(text("Сканирование кода не подтверждает оплату.",14,MUTED,false));
+        if (recipient!=null) form.addView(text("Сканирование кода не подтверждает оплату.",14,MUTED,false));
         MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Перевод · "+a.money(kop/100d)).setView(form)
                 .setPositiveButton("Деньги получены",null).setNegativeButton("Назад",null).create();
         dialog.setOnDismissListener(d -> closed.run());
@@ -215,5 +215,6 @@ final class TransferUi extends StoreUi {
             received.run();
         }));
         dialog.show();
+        return dialog;
     }
 }

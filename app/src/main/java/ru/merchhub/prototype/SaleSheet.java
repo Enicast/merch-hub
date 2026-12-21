@@ -16,12 +16,13 @@ import java.util.ArrayList;
 
 /** One receipt layout for the local register and both roles in a team. */
 abstract class SaleSheet extends StoreUi {
-    static final String[] PAYMENTS={CashRegister.CARD,CashRegister.CASH,CashRegister.TRANSFER};
+    static final String[] PAYMENTS=CashRegister.METHODS;
     enum Mode { DIRECT, MARKET, CORRECTION, TEAM }
     private final SaleControls ui;
     private final boolean event,replacing,shared;
     private final JSONArray lines;
-    private final Transfer recipient;
+    private Transfer recipient;
+    private MerchDialog transferDialog;
     private String cashier;
     private int method;
     private boolean collecting;
@@ -29,7 +30,7 @@ abstract class SaleSheet extends StoreUi {
     SaleSheet(MainActivity a,JSONArray lines,Mode mode,int method,String cashier,Transfer recipient) {
         super(a);
         this.lines=lines;
-        this.method=method;
+        this.method=CashRegister.restored(method,recipient!=null,mode==Mode.CORRECTION);
         this.cashier=cashier;
         this.recipient=recipient;
         event=mode!=Mode.DIRECT;
@@ -162,8 +163,10 @@ abstract class SaleSheet extends StoreUi {
         heading.addView(edit);
         panel.addView(heading);
         gap(panel,3);
+        if (replacing && (method==0 || method==3 && recipient==null))
+            panel.addView(text("В исходном чеке · "+PAYMENTS[method]+". Оставьте без выбора, чтобы сохранить.",13,MUTED,false));
         panel.addView(methods);
-        ui.methods(methods,PAYMENTS,method,this::select);
+        ui.methods(methods,recipient!=null,method,this::select);
         panel.addView(cash);
         gap(cash,10);
         LinearLayout receivedRow=row();
@@ -195,7 +198,20 @@ abstract class SaleSheet extends StoreUi {
     }
 
     private boolean isTransfer() {
-        return event && !replacing && CashRegister.TRANSFER.equals(PAYMENTS[method]);
+        return event && !replacing && CashRegister.bank(PAYMENTS[method]);
+    }
+
+    final void updateRecipient(Transfer next) {
+        if (Transfer.same(recipient,next)) return;
+        recipient=next;
+        if (method==3) {
+            if (transferDialog!=null && transferDialog.isShowing()) transferDialog.dismiss();
+            method=2;
+            paymentChanged(method,cashier);
+            toast("Автор изменил настройки QR. Проверьте способ оплаты");
+        }
+        ui.methods(methods,next!=null,method,this::select);
+        calculate();
     }
 
     private void select(int chosen) {
@@ -203,12 +219,12 @@ abstract class SaleSheet extends StoreUi {
             method=chosen;
             paymentChanged(method,cashier);
             received="";
-            ui.methods(methods,PAYMENTS,method,this::select);
+            ui.methods(methods,recipient!=null,method,this::select);
             calculate();
             if (cash.getVisibility()==View.VISIBLE) cash.post(() ->
                     cash.requestRectangleOnScreen(new android.graphics.Rect(0,0,cash.getWidth(),cash.getHeight()),false));
         }
-        if (recipient!=null && isTransfer() && confirm.isEnabled()) confirm.performClick();
+        if (method==3 && recipient!=null && isTransfer() && confirm.isEnabled()) confirm.performClick();
     }
 
     private void draw() {
@@ -247,7 +263,7 @@ abstract class SaleSheet extends StoreUi {
         }
         count.setText(a.getString(R.string.sale_units,units));
         if (!replacing) confirm.setText(isTransfer() ?
-                (recipient==null ? "Подтвердить перевод" : "Показать QR") : "Записать продажу");
+                (method==3 ? "Показать QR" : "Подтвердить перевод") : "Записать продажу");
         boolean isCash=event && CashRegister.CASH.equals(PAYMENTS[method]);
         cash.setVisibility(isCash ? View.VISIBLE : View.GONE);
         saving.setVisibility(View.GONE);
@@ -330,7 +346,7 @@ abstract class SaleSheet extends StoreUi {
             }
             String snapshot=lines.toString();
             collecting=true;
-            new TransferUi(a).collect(recipient,offer.total,() -> {
+            transferDialog=new TransferUi(a).collect(method==3 ? recipient : null,offer.total,() -> {
                 if (!current() || !dialog.isShowing()) return;
                 try {
                     if (snapshot.equals(lines.toString()) && offer.total==MarketOffers.quote(lines,market()).total) {

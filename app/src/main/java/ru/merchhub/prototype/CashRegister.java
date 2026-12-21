@@ -12,13 +12,27 @@ import java.util.TreeMap;
 
 /** Work from paid, non-refunded receipts. The opening float never counts as sales. */
 final class CashRegister {
-    static final String CASH="Наличные", CARD="Карта", TRANSFER="СБП";
+    static final String CASH="Наличные", CARD="Карта", TRANSFER="СБП", QR="QR";
+
+    // Stored values 0..2 belong to existing drafts, bundles and historic receipts.
+    static final String[] METHODS={CARD,CASH,TRANSFER,QR};
+
+    static boolean bank(String value) {return TRANSFER.equals(value) || QR.equals(value);}
+
+    static int restored(int index,boolean qr,boolean correcting) {
+        if (index<0 || index>=METHODS.length) return 2;
+        if (correcting) return index;
+        return index==0 || (index==3 && !qr) ? 2 : index;
+    }
+
+    static int[] choices(boolean qr) {return qr ? new int[]{2,3,1} : new int[]{2,1};}
+
     static final class Hour {
         long amount;
         int receipts;
     }
     final Map<String,Hour> hours=new TreeMap<>();
-    long cash, card, transfer, other;
+    long cash, card, transfer, qr, other;
 
     CashRegister(MarketReport report) {
         SimpleDateFormat clock=new SimpleDateFormat("yyyy-MM-dd HH:00",Locale.US);
@@ -27,6 +41,7 @@ final class CashRegister {
             switch(check.optString("payment")) {
                 case CASH: cash=Math.addExact(cash,value);break;
                 case CARD: card=Math.addExact(card,value);break;
+                case QR: qr=Math.addExact(qr,value);break;
                 case TRANSFER: transfer=Math.addExact(transfer,value);break;
                 default: other=Math.addExact(other,value);
             }

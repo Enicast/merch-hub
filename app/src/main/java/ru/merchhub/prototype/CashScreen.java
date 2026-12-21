@@ -28,8 +28,9 @@ final class CashScreen extends StoreUi {
         section(page,"Касса",refresh==null ? null : "Сверить",refresh==null ? null : () -> reconcile(refresh));
         LinearLayout panel=group();
         metric(panel,"Наличные",money(till.cash),INK);
-        metric(panel,"Карта",money(till.card),INK);
-        metric(panel,"СБП",money(till.transfer),INK);
+        metric(panel,"Перевод",money(till.transfer),INK);
+        if (till.qr>0) metric(panel,"QR",money(till.qr),INK);
+        if (till.card>0) metric(panel,"Карта",money(till.card),INK);
         if (till.other>0) metric(panel,"Без способа оплаты",money(till.other),ORANGE);
         metric(panel,"Выручка",money(report.revenue),BLUE);
         if (report.sketchKop>0) {

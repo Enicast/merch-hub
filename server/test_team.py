@@ -182,6 +182,22 @@ class TeamTest(unittest.TestCase):
         self.request("POST",self.url+"end",{},self.owner)
         self.assertNotIn("transfer",self.request("GET",self.url+"state/0",token=self.owner))
 
+    def test_owner_toggles_qr_without_losing_offline_payments(self):
+        guest=self.modern()
+        url=self.url+"recipient"
+        setting={"transfer":{"phone":"79"+"0"*9,"bank":"Сбер","name":"Тест"}}
+        self.request("POST",url,setting,guest,403)
+        self.request("POST",url,{"transfer":{}},self.owner,400)
+        self.request("POST",url,setting,self.owner)
+        self.assertEqual(setting["transfer"],self.request("GET",self.url+"state/0",token=guest)["transfer"])
+        self.request("POST",url,{},guest,403)
+        self.request("POST",url,{},self.owner)
+        self.assertNotIn("transfer",self.request("GET",self.url+"state/0",token=guest))
+        for mode in ("Карта","СБП","QR","Наличные"):
+            self.request("POST",self.url+"sale",{**self.cart,"payment":mode,"request":"test"+mode},guest)
+        sales=self.request("GET",self.url+"state/0",token=self.owner)["sales"]
+        self.assertEqual([s["payment"] for s in sales],["Карта","СБП","QR","Наличные"])
+
     def test_recipient_rejects_unknown_fields(self):
         plan={**self.start,"version":2,
               "transfer":{"bank":"Сбер","name":"Тест","phone":"79"+"0"*9,"url":"invalid"}}

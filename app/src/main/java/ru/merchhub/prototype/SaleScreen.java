@@ -18,7 +18,7 @@ final class SaleScreen extends StoreUi {
     private JSONArray cart = new JSONArray();
     private final String marketId;
     private String seller;
-    private int paymentIndex;
+    private int paymentIndex=2;
     private boolean replacing;
     private String receiptId = UUID.randomUUID().toString();
 
@@ -54,6 +54,7 @@ final class SaleScreen extends StoreUi {
     private void clear() {
         cart=new JSONArray();
         replacing=false;
+        paymentIndex=2;
         receiptId=UUID.randomUUID().toString();
     }
 
@@ -88,7 +89,7 @@ final class SaleScreen extends StoreUi {
             cart=new JSONArray(draft.getJSONArray("cart").toString());
             receiptId=draft.getString("id");
             seller=draft.optString("seller");
-            paymentIndex=Math.min(SaleSheet.PAYMENTS.length-1,Math.max(0,draft.optInt("method")));
+            paymentIndex=CashRegister.restored(draft.optInt("method"),new TransferUi(a).active()!=null,false);
             review();
         } catch (JSONException e) {clear();toast("Не удалось открыть чек");}
     }
@@ -123,7 +124,7 @@ final class SaleScreen extends StoreUi {
         Checkout() {
             super(SaleScreen.this.a,cart,marketId.isEmpty() ? Mode.DIRECT :
                             SaleScreen.this.replacing ? Mode.CORRECTION : Mode.MARKET,
-                    paymentIndex,seller,marketId.isEmpty() || SaleScreen.this.replacing ? null :
+                    paymentIndex,seller,marketId.isEmpty() ? null :
                             new TransferUi(SaleScreen.this.a).active());
         }
 

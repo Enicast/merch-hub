@@ -223,6 +223,11 @@ public class MainActivity extends Activity {
                     canvas.drawRoundRect(2,5,22,19,3,3,stroke);
                     canvas.drawCircle(12,12,3,stroke);
                     line(canvas,5.5f,12,5.5f,12.1f);line(canvas,18.5f,12,18.5f,12.1f);break;
+                case "qr":
+                    canvas.drawRect(3,3,9,9,stroke);canvas.drawRect(15,3,21,9,stroke);
+                    canvas.drawRect(3,15,9,21,stroke);line(canvas,14,14,17,14);
+                    line(canvas,14,14,14,17);line(canvas,17,17,21,17);
+                    line(canvas,21,14,21,15);line(canvas,17,20,17,21);line(canvas,21,21,21,21.1f);break;
                 case "transfer":
                     line(canvas,3,8,21,8);line(canvas,16,3,21,8);
                     line(canvas,21,16,3,16);line(canvas,3,16,8,21);break;

@@ -14,6 +14,7 @@ const paths={
     remove:"M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15m-8 4v7m4-7v7",
     pay:"M5 5h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M7 15h3",
     cash:"M2 5h20v14H2zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM5 12h.2M19 12h.2",
+    qr:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3m-3 0v3m3 0h4m-7 4h3m4-1v1",
     transfer:"M3 8h17l-5-5M21 16H4l5 5", check:"m4 12 5 5 11-11",
     share:"M12 14V2m-5 5 5-5 5 5M6 10H4v11h16V10h-2",
     right:"m9 6 6 6-6 6",up:"M12 20V4m-7 7 7-7 7 7",back:"m15 6-6 6 6 6",
@@ -258,6 +259,11 @@ function render() {
                 window.scrollTo(0,document.documentElement.scrollHeight);
             }
         }
+        if (view==="transfer" && transfer?.recipient && transfer.recipient!==JSON.stringify(d.state.transfer)) {
+            transfer=null;
+            view="cart";
+            say("Автор изменил настройки QR. Проверьте способ оплаты.");
+        }
         if (view==="cart") showCart();
     }
     statusBar();
@@ -325,7 +331,8 @@ function showCart() {
     const d=data(), c=d.cart, q=Desk.quote(d);
     if (!q.count) {closeView();return;}
     view="cart";
-    const payment=["Карта","Наличные","Перевод"];
+    const selected=Desk.method(d), payment=d.state.transfer ? [2,3,1] : [2,1];
+    const labels=["","Наличные","Перевод","QR"];
     const rows=q.rows.map(({line,item,available,amount,ok,discount})=>`<section class="line">
         <div class="row"><div class="thumb">${picture(item)}</div>
         <div class="grow"><strong>${h(item?.name||"Товар недоступен")}</strong>
@@ -341,8 +348,8 @@ function showCart() {
     const controls=`<div class="row actions">${button("close",icon("plus")+"Добавить товар","link")}
         ${button("clear","Очистить","link quiet")}</div>
         <div class="row"><h3>Оплата</h3><span class="operator">${icon("user")}${h(d.name)}</span></div>
-        <div class="methods">${payment.map((p,i)=>button("method",icon(["pay","cash","transfer"][i])+p,c.method===i?"selected":"",i)).join("")}</div>${cash}`;
-    const pay=c.method===2?(d.state.transfer && q.due?"Показать QR":"Подтвердить перевод"):"Записать продажу";
+        <div class="methods">${payment.map(i=>button("method",icon(["","cash","transfer","qr"][i])+labels[i],selected===i?"selected":"",i)).join("")}</div>${cash}`;
+    const pay=selected===3?"Показать QR":selected===2?"Подтвердить перевод":"Записать продажу";
     const foot=`${q.saving?'<b class="saving">Скидка по акции −'+money(q.saving)+'</b>':""}
         ${!q.valid?'<b class="low">Проверьте остатки и количество</b>':""}
         <div class="row total"><strong>Итого</strong><span class="grow">${q.count} шт.</span><b>${money(q.due)}</b></div>
@@ -386,14 +393,14 @@ function amountEditor(key) {
     };
 }
 function showTransfer() {
-    const d=data(), recipient=d.state.transfer;
+    const d=data(), recipient=Desk.method(d)===3 ? d.state.transfer : null;
     transfer=Desk.prepare(d);
     view="transfer";
     modal("Перевод",`<div class="transfer"><h1>${money(transfer.due)}</h1>
         ${recipient ? `<canvas id="qr" hidden aria-label="QR для перевода автору"></canvas>
         <b>${h(recipient.bank)} · ${h(recipient.name)}</b><p>${h(recipient.phone.replace(/^7(...)(...)(..)(..)$/, "+7 $1 $2 $3 $4"))}</p>`:
         "<p>Перевод по реквизитам автора</p>"}
-        <p>Попросите автора проверить поступление денег. Сканирование QR не подтверждает оплату.</p></div>`,
+        <p>Попросите автора проверить поступление денег.</p></div>`,
         highlight("received","Деньги получены"),"","cart");
     if (recipient && transfer.due) {
         try {
@@ -483,7 +490,7 @@ function queue() {
     modal("К отправке",d.pending.map(t=>{
         const q=t.cart?Desk.quote(d,{lines:t.cart}):null;
         const rows=q?q.rows.map(r=>h(r.item?.name)+" × "+r.line.quantity).join(", "):"Спросили товар";
-        return `<article class="line"><strong>${clock(t.time)} · ${q?money(q.due)+" · "+h(t.payment):"Спрос"}</strong>
+        return `<article class="line"><strong>${clock(t.time)} · ${q?money(q.due)+" · "+h(t.payment==="СБП"?"Перевод":t.payment):"Спрос"}</strong>
             <small>${rows}</small></article>`;
     }).join("")||"<p>Все чеки отправлены</p>",highlight("close","Готово"));
 }
@@ -544,11 +551,11 @@ async function action(key,value) {
         case "bill": return change(v=>{v.cart.cash=Number(value)*100;});
         case "method":
             await change(v=>{if (v.cart.method!==Number(value)) v.cart.cash=null;v.cart.method=Number(value);});
-            if (value==="2" && d.state.transfer && Desk.quote(data()).valid) showTransfer();
+            if (value==="3" && data().state.transfer && Desk.quote(data()).valid) showTransfer();
             if (value==="1") sheet.querySelector(".cash")?.scrollIntoView({block:"nearest"});
             return;
         case "pay":
-            if (d.cart.method===2) return showTransfer();
+            if (Desk.method(d)!==1) return showTransfer();
             return complete();
         case "received": return complete();
         case "park":

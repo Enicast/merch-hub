@@ -10,7 +10,6 @@ import org.json.JSONObject;
 final class SketchScreen extends StoreUi {
     private final String market;
     private final Runnable changed;
-    private static final String[] METHODS={CashRegister.CARD,CashRegister.CASH,CashRegister.TRANSFER};
 
     SketchScreen(MainActivity a,String market,Runnable changed) {super(a);this.market=market;this.changed=changed;}
     private String money(long value) {return a.money(value/100d);}
@@ -102,19 +101,37 @@ final class SketchScreen extends StoreUi {
         String rest=add ? "" : java.math.BigDecimal.valueOf(job.optLong("price")-job.optLong("paid"),2).toPlainString();
         EditText paid=labeledField(form,add ? "Уже получено, ₽" : "Получено сейчас, ₽",rest,true);
         paid.setHint("Без предоплаты");
-        Choice method=choiceField(form,"Способ оплаты",METHODS,METHODS[0]);
+        Transfer recipient=new TransferUi(a).active();
+        String[] options=recipient==null ? new String[]{"Перевод",CashRegister.CASH} :
+                new String[]{"Перевод",CashRegister.QR,CashRegister.CASH};
+        Choice method=choiceField(form,"Способ оплаты",options,options[0]);
         gap(form,14);
         form.addView(text("В выручку войдут только полученные деньги. Перед записью проверьте поступление.",14,MUTED,false));
         MerchDialog dialog=new MerchDialog.Builder(a).setTitle(add ? "Новый скетч" : "Оплата № "+job.optInt("number"))
                 .setView(form).setPositiveButton(add ? "Добавить в очередь" : "Деньги получены",null).create();
+        String saveLabel=add ? "Добавить в очередь" : "Деньги получены";
+        method.onChange=() -> dialog.getButton(-1).setText(CashRegister.QR.equals(method.value()) ? "Показать QR" : saveLabel);
         dialog.getButton(-1).setOnClickListener(v -> {
             String amount=paid.getText().toString().trim();
-            if (a.editMarket(market,(data,m) -> {
+            try {
                 long n=amount.isEmpty() ? 0 : SaleBook.kopecks(amount);
-                if (add) SketchBook.add(data,m,id,brief.getText().toString().trim(),due.getText().toString().trim(),
-                        SaleBook.kopecks(price.getText().toString()),n,method.value(),System.currentTimeMillis());
-                else SketchBook.pay(data,m,id,n,method.value(),System.currentTimeMillis());
-            })) refresh(dialog);
+                long total=add ? SaleBook.kopecks(price.getText().toString()) : job.optLong("price");
+                String task=add ? brief.getText().toString().trim() : "";
+                String time=add ? due.getText().toString().trim() : "";
+                String payment=method.index()==0 ? CashRegister.TRANSFER : method.value();
+                MarketStock.ensure(!add || !task.isEmpty(),"Опишите скетч");
+                MarketStock.ensure(n<=total-(add ? 0 : job.optLong("paid")),"Проверьте сумму");
+                Runnable save=() -> {
+                    if (dialog.isShowing() && a.editMarket(market,(data,m) -> {
+                        if (add) SketchBook.add(data,m,id,task,time,total,n,payment,System.currentTimeMillis());
+                        else SketchBook.pay(data,m,id,n,payment,System.currentTimeMillis());
+                    })) refresh(dialog);
+                };
+                if (CashRegister.QR.equals(payment)) {
+                    MarketStock.ensure(recipient!=null && n>0,"Укажите сумму для QR");
+                    new TransferUi(a).collect(recipient,n,save,() -> {});
+                } else save.run();
+            } catch (IllegalArgumentException | ArithmeticException problem) {toast(problem.getMessage());}
         });
         dialog.show();
     }

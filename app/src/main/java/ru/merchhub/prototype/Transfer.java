@@ -44,6 +44,10 @@ final class Transfer {
         catch (JSONException | IllegalArgumentException bad) {return null;}
     }
 
+    static boolean same(Transfer a,Transfer b) {
+        return a==b || a!=null && b!=null && a.phone.equals(b.phone) && a.bank.equals(b.bank) && a.name.equals(b.name);
+    }
+
     String number() {
         return "+7 "+phone.substring(1,4)+" "+phone.substring(4,7)+" "+phone.substring(7,9)+" "+phone.substring(9);
     }

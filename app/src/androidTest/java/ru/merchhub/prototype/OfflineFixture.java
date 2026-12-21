@@ -12,11 +12,12 @@ import java.nio.charset.StandardCharsets;
 
 /** Test APK only. Start from the last successful connection of a disposable emulator. */
 public final class OfflineFixture extends Instrumentation {
-    private boolean checkout;
+    private boolean checkout,owner;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         checkout=args!=null && "checkout".equals(args.getString("scenario"));
+        owner=args!=null && "owner".equals(args.getString("scenario"));
         start();
     }
 
@@ -25,6 +26,12 @@ public final class OfflineFixture extends Instrumentation {
         try {
             Context c=getTargetContext();
             if (!"ru.merchhub.app.debug".equals(c.getPackageName())) throw new IllegalStateException();
+            if (owner) {
+                verifyOwner(c);
+                result.putString("result","owner-ready");
+                finish(-1,result);
+                return;
+            }
             if (checkout) {
                 // Use the disposable demo created by the editor checks, with the same reserve as a real market.
                 android.content.SharedPreferences prefs=c.getSharedPreferences("merch_hub_native_v1",0);
@@ -74,5 +81,36 @@ public final class OfflineFixture extends Instrumentation {
             result.putString("result",problem.getClass().getName());
             finish(0,result);
         }
+    }
+    /** Check real Android photo encoding and copy gestures with disposable data only. */
+    private void verifyOwner(Context c) throws Exception {
+        android.content.Intent intent=new android.content.Intent(c,MainActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        MainActivity a=(MainActivity)startActivitySync(intent);
+        waitForIdleSync();
+        for (int i=0;i<50 && !a.hasWindowFocus();i++) android.os.SystemClock.sleep(100);
+        String id=TeamSales.id();
+        JSONObject market=SaleBook.find(a.items("markets"),"m1");
+        JSONArray files=new JSONArray();
+        JSONObject payload=TeamSales.open(a,market,files);
+        JSONObject request=TeamPhotos.upload(a,payload,files);
+        if (!request.getJSONObject("photos").has("p1") ||
+                request.getJSONArray("items").getJSONObject(0).has("photo")) throw new IllegalStateException("photo");
+        new CloudSession(c).save(TeamSales.id());
+        a.team.init(id,payload);
+        boolean[] passed={false};
+        runOnMainSync(() -> {
+            StoreUi ui=new StoreUi(a);
+            android.widget.TextView test=ui.text("ABCD EFGH 2345",16,StoreUi.BLUE,true);
+            ui.copyCode(test);
+            if (!test.performLongClick()) return;
+            android.content.ClipboardManager clipboard=a.getSystemService(android.content.ClipboardManager.class);
+            android.content.ClipData clip=clipboard.getPrimaryClip();
+            if (clip==null || clip.getDescription().getExtras()==null || !"ABCDEFGH2345".contentEquals(clip.getItemAt(0).getText())
+                    || !clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE")) return;
+            passed[0]=a.editMarket("m1",(data,m) -> m.put("teamId",id).put("teamSeq",0));
+            a.finish();
+        });
+        if (!passed[0]) throw new IllegalStateException("Owner fixture");
     }
 }
