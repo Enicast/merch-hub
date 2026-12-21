@@ -366,39 +366,17 @@ final class MarketMode extends StoreUi {
     }
 
     private void parked(JSONObject m) {
-        JSONArray carts=MarketDrafts.list(m);
-        LinearLayout rows=column();
-        pad(rows,18,8);
-        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Отложенные чеки")
-                .setView(scroll(rows)).setNegativeButton("Готово",null).create();
-        rows.addView(text("Оплатите или удалите отложенные чеки перед закрытием маркета. Они не списывают товар.",14,MUTED,false));
-        for (int i=0;i<carts.length();i++) {
-            JSONObject draft=carts.optJSONObject(i);
-            JSONArray cart=draft.optJSONArray("cart");
-            StringBuilder title=new StringBuilder();
-            for (int j=0;j<cart.length();j++) {
-                JSONObject line=cart.optJSONObject(j);
-                JSONObject item=SaleBook.find(MarketStock.goods(m),line.optString("id"));
-                if (j>0) title.append(", ");
-                title.append(item==null ? "Товар" : item.optString("name")).append(" × ").append(line.optInt("quantity"));
-            }
-            gap(rows,10);
-            LinearLayout card=group();
-            entry(card,"receipt",BLUE,a.money(draft.optLong("totalKop")/100d),title.toString(),() -> {
-                if (sale.hasItems()) {toast("Сначала отложите или завершите открытый чек");return;}
-                dialog.dismiss();
-                sale.resumeCart(draft);
-            });
-            card.addView(link("Удалить",() -> new MerchDialog.Builder(a).setTitle("Удалить отложенный чек?")
-                    .setMessage(title).setNegativeButton("Нет",null).setPositiveButton("Удалить",(d,w) -> {
-                        if (sale.hasItems()) {toast("Сначала закройте текущий чек");return;}
-                        if (a.editMarket(id,(data,store) -> MarketDrafts.remove(store,draft.optString("id")))) {
-                            dialog.dismiss(); go(screen);
-                        }
-                    }).show()),size(FULL,FIT));
-            rows.addView(card);
-        }
-        dialog.show();
+        new SaleControls(a).drafts(MarketDrafts.list(m),MarketStock.goods(m),
+                "Оплатите или удалите отложенные чеки перед закрытием маркета. Они не списывают товар.",draft -> {
+                    if (sale.hasItems()) {toast("Сначала отложите или завершите открытый чек");return false;}
+                    sale.resumeCart(draft);
+                    return true;
+                },key -> {
+                    if (sale.hasItems()) {toast("Сначала закройте текущий чек");return false;}
+                    if (!a.editMarket(id,(data,store) -> MarketDrafts.remove(store,key))) return false;
+                    go(screen);
+                    return true;
+                });
     }
 
     private void options(JSONObject m,MarketReport report) {

@@ -10,6 +10,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -77,6 +78,37 @@ final class SaleControls extends StoreUi {
         }
     }
 
+    void drafts(JSONArray carts,JSONArray goods,String hint,java.util.function.Predicate<JSONObject> open,
+                java.util.function.Predicate<String> remove) {
+        LinearLayout rows=column();
+        pad(rows,18,8);
+        MerchDialog dialog=new MerchDialog.Builder(a).setTitle("Отложенные чеки")
+                .setView(scroll(rows)).setNegativeButton("Готово",null).create();
+        rows.addView(text(hint,14,MUTED,false));
+        for (int i=0;i<carts.length();i++) {
+            JSONObject draft=carts.optJSONObject(i);
+            JSONArray cart=draft.optJSONArray("cart");
+            StringBuilder title=new StringBuilder();
+            for (int j=0;j<cart.length();j++) {
+                JSONObject line=cart.optJSONObject(j);
+                JSONObject item=SaleBook.find(goods,line.optString("id"));
+                if (j>0) title.append(", ");
+                title.append(item==null ? "Товар" : item.optString("name")).append(" × ").append(line.optInt("quantity"));
+            }
+            gap(rows,10);
+            LinearLayout card=group();
+            entry(card,"receipt",BLUE,a.money(draft.optLong("totalKop")/100d),title.toString(),() -> {
+                if (open.test(draft)) dialog.dismiss();
+            });
+            card.addView(link("Удалить",() -> new MerchDialog.Builder(a).setTitle("Удалить отложенный чек?")
+                    .setMessage(title).setNegativeButton("Нет",null).setPositiveButton("Удалить",(d,w) -> {
+                        if (remove.test(draft.optString("id"))) dialog.dismiss();
+                    }).show()),size(FULL,FIT));
+            rows.addView(card);
+        }
+        dialog.show();
+    }
+
     interface Edit { void apply(String value) throws JSONException; }
 
     void edit(String title,String label,String initial,int inputType,String shortcut,String shortcutValue,Edit save) {
@@ -120,7 +152,7 @@ final class SaleControls extends StoreUi {
         final LinearLayout card=group();
         final JSONObject line;
         private final String name;
-        private final int available;
+        private int available;
         private final TextView price=text("",compact ? 14 : 15,BLUE,true);
         private final TextView stock=text("",13,MUTED,false);
         private final TextView total=text("",compact ? 16 : 18,INK,true);
@@ -131,16 +163,15 @@ final class SaleControls extends StoreUi {
         private final Runnable changed;
         private final long catalogPrice;
 
-        Item(JSONObject p,JSONObject line,int available,Runnable changed,Runnable remove) {
+        Item(JSONObject p,JSONObject line,String file,boolean editablePrice,Runnable changed,Runnable remove) {
             this.line=line;
-            this.available=available;
             this.changed=changed;
             this.name=p.optString("name");
-            this.catalogPrice=SaleBook.unitPrice(p);
+            this.catalogPrice=editablePrice ? SaleBook.unitPrice(p) : p.optLong("priceKop");
             pad(card,compact ? 10 : 12,12);
             LinearLayout header=row(), label=column(), amount=column();
             int photo=compact ? 48 : 56;
-            header.addView(a.photo(p,photo),size(photo,photo));
+            header.addView(a.photoView(file,photo),size(photo,photo));
             gap(header,10);
             label.addView(limit(text(name,16,INK,true),2));
             gap(label,4);
@@ -162,9 +193,14 @@ final class SaleControls extends StoreUi {
             pad(priceButton,4,4);
             price.setGravity(Gravity.CENTER);
             priceButton.addView(price,weight());
-            priceButton.addView(glyph("edit",BLUE),size(16,16));
-            if (!compact) gap(priceButton,6);
-            tap(priceButton,this::editPrice);
+            if (editablePrice) {
+                priceButton.addView(glyph("edit",BLUE),size(16,16));
+                if (!compact) gap(priceButton,6);
+                tap(priceButton,this::editPrice);
+            } else {
+                price.setTextColor(INK);
+                priceButton.setBackground(null);
+            }
             controls.addView(priceButton,weight());
             gap(controls,compact ? 6 : 12);
             LinearLayout steps=row();
@@ -219,6 +255,8 @@ final class SaleControls extends StoreUi {
                         changed.run();
                     });
         }
+
+        void setAvailable(int stock) {available=Math.max(0,stock);}
 
         boolean refresh() {
             int n=line.optInt("quantity");

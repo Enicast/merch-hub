@@ -44,6 +44,17 @@ def tap(label):
     shell("input","tap",str((x+x2)//2),str((y+y2)//2))
 
 
+def tap_exact(label):
+    nodes=[n for n in screen().iter("node") if label in (n.get("text"),n.get("content-desc"))]
+    assert nodes,label
+    x,y,x2,y2=map(int,re.findall(r'\d+',nodes[-1].get("bounds")))
+    shell("input","tap",str((x+x2)//2),str((y+y2)//2))
+
+
+def has_amount(page, value):
+    assert any("".join(n.get("text","").split()) == value+"₽" for n in page.iter("node")),value
+
+
 def start():
     shell("am","start","-W","-n",PACKAGE+"/ru.merchhub.prototype.MainActivity")
     tap("Ещё")
@@ -70,6 +81,29 @@ shot("connection")
 tap("Скрыть предупреждение")
 tap("Значок")
 tap("Чек ·")
+page=screen()
+assert find(page,"Новая продажа") is not None
+assert find(page,"Цена за штуку · Значок").get("clickable")=="false"
+assert find(page,"Продавец · Помощник").get("clickable")=="false"
+has_amount(page,"250")
+shot("form-helper")
+tap_exact("Количество · Значок · 1")
+tap("Весь остаток")
+tap("Готово")
+page=screen()
+has_amount(page,"650")
+assert find(page,"Увеличить количество").get("enabled")=="false"
+tap("Наличные")
+tap("Получено 500 ₽")
+assert locate("Записать продажу").get("enabled")=="false"
+tap("Получено 1000 ₽")
+page=screen()
+assert "".join(find(page,"Сдача").get("text").split())=="Сдача350₽"
+shot("form-helper-cash")
+tap("Уменьшить количество")
+has_amount(screen(),"400")
+tap("Уменьшить количество")
+tap("Карта")
 tap("Записать продажу")
 locate("К отправке · 1")
 locate("Осталось 2")
@@ -80,35 +114,52 @@ tap("Продажа")
 assert find(screen(),"Скрыть предупреждение") is None
 shot("dismissed")
 print("Confirmed offline sale, alert dismissed, repeated chat navigation OK")
+tap("Значок")
+tap("Чек ·")
+tap("Наличные")
+tap("Отложить")
+locate("Отложено · 1")
 shell("am","force-stop",PACKAGE)
 start()
 locate("К отправке · 1")
 assert find(screen(),"Скрыть предупреждение") is None
 locate("Осталось 2")
-tap("Значок")
-tap("Чек ·")
+tap("Отложено · 1")
+tap("Значок × 1")
+tap("Получено 500 ₽")
+assert "".join(locate("Сдача").get("text").split())=="Сдача250₽"
 tap("Записать продажу")
 locate("К отправке · 2")
+assert find(screen(),"Отложено ·") is None
 locate("Осталось 1")
 assert find(screen(),"Скрыть предупреждение") is None
 shot("restarted")
 tap("Стенд")
 assert find(screen(),"Веточка") is None
 tap("Значок")
+tap("Чек ·")
+tap("Добавить товар")
 tap("Стол")
 tap("Веточка")
 tap("Все")
 tap("Чек ·")
-locate("Экономия по акции")
-locate("К оплате 400")
+locate("Скидка по акции")
+has_amount(screen(),"400")
 shot("form-offer")
+tap("Очистить чек")
+tap("Назад")
+tap("Убрать из чека · Веточка")
+has_amount(screen(),"250")
+tap("Добавить товар")
+tap("Веточка")
+tap("Чек ·")
 tap("Перевод")
 locate("QR для перевода")
 locate("Перевод · 400")
 locate("Деньги получены")
 shot("form-qr")
 tap("Назад")
-locate("К оплате 400")
+has_amount(screen(),"400")
 tap("Показать QR")
 tap("Деньги получены")
 locate("К отправке · 3")
@@ -121,13 +172,6 @@ locate("Можно выдать")
 print("Confirmed zones, bundle price, offline demand and sketch pickup status")
 assert PACKAGE.encode() not in shell("logcat","-b","crash","-d")
 print("After process death: first sale retained, second sale queued, one item left")
-
-
-def tap_exact(label):
-    nodes=[n for n in screen().iter("node") if label in (n.get("text"),n.get("content-desc"))]
-    assert nodes,label
-    x,y,x2,y2=map(int,re.findall(r'\d+',nodes[-1].get("bounds")))
-    shell("input","tap",str((x+x2)//2),str((y+y2)//2))
 
 
 shell("am","force-stop",PACKAGE)
@@ -197,10 +241,6 @@ locate("Закончилось")
 tap("Закрыть")
 assert PACKAGE.encode() not in shell("logcat","-b","crash","-d")
 print("Confirmed light/dark editor, dates, notice, status, save/cancel and shared forms")
-
-
-def has_amount(page, value):
-    assert any("".join(n.get("text","").split()) == value+"₽" for n in page.iter("node")),value
 
 
 # Author checkout on the same isolated emulator. No real shops, accounts or transactions.

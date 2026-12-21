@@ -62,7 +62,7 @@ final class HelperScreen extends StoreUi {
                         }
                         a.team.init(id,new JSONObject().put("name","Загрузка маркета").put("items",new JSONArray()));
                         a.team.guest.save(response.getString("token"));
-                        if (!a.team.setHelper(id)) throw new java.io.IOException();
+                        if (!a.team.setHelper(id,who)) throw new java.io.IOException();
                         a.showPage("helper");
                     },"Код недействителен или уже использован");
         }),size(FULL,FIT));
@@ -90,7 +90,7 @@ final class HelperScreen extends StoreUi {
         String pay=recipient==null ? "" : " Участники получат ваши реквизиты для QR до конца смены · "+
                 recipient.bank+", "+recipient.number()+", "+recipient.name+".";
         new MerchDialog.Builder(a).setTitle("Совместные продажи")
-                .setMessage("Помощник получит фото, названия, цены, зоны, акции и остатки этого маркета. На сервер также отправятся номера и статусы скетчей для выдачи."+pay+" Для начала нужна сеть.\n\nДальше оба телефона смогут продавать офлайн. Перед завершением дождитесь отправки всех чеков. Изменение цен, возвраты и отложенные чеки доступны в обычном режиме.")
+                .setMessage("Помощник получит фото, названия, цены, зоны, акции и остатки этого маркета. На сервер также отправятся номера и статусы скетчей для выдачи."+pay+" Для начала нужна сеть.\n\nДальше оба телефона смогут продавать офлайн. Перед завершением дождитесь отправки всех чеков. Отложенные чеки хранятся на том телефоне, где их создали. Изменение цен и возвраты доступны в обычном режиме.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w) -> {
                     String id=TeamSales.id(), key=market.optString("id");
                     try {

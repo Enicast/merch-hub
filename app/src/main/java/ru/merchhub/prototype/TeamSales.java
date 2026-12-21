@@ -14,10 +14,47 @@ final class TeamSales {
     static String id() {return UUID.randomUUID().toString().replace("-","");}
 
     static JSONObject ticket(JSONArray cart,String payment) throws JSONException {
+        return ticket(id(),cart,payment);
+    }
+
+    static JSONObject ticket(String request,JSONArray cart,String payment) throws JSONException {
         MarketStock.ensure(cart.length()>0 && cart.length()<=200,"Выберите от 1 до 200 позиций");
         CashRegister.total(cart);
-        return new JSONObject().put("request",id()).put("time",System.currentTimeMillis())
+        return new JSONObject().put("request",request).put("time",System.currentTimeMillis())
                 .put("payment",payment).put("cart",new JSONArray(cart.toString()));
+    }
+
+    /** Hold on this device only. A server refresh replaces state, never the outer journal. */
+    static void park(JSONObject log,String id,JSONArray cart,int method) throws JSONException {
+        JSONObject state=log.getJSONObject("state");
+        MarketStock.ensure(!log.optBoolean("closing") && !state.optBoolean("ended") &&
+                cart.length()>0 && cart.length()<=200,"Проверьте смену и состав чека");
+        MarketDrafts.store(log,id,cart,method,"",MarketOffers.quote(cart,state).total);
+    }
+
+    /** Consume the draft and queue the sale in one atomic journal write. */
+    static boolean enqueue(JSONObject log,JSONObject ticket,boolean confirmedTransfer) throws JSONException {
+        if (confirmedTransfer && !CashRegister.TRANSFER.equals(ticket.optString("payment"))) return false;
+        JSONObject state=log.getJSONObject("state");
+        JSONArray queue=log.getJSONArray("pending");
+        if (log.optBoolean("closing") || state.optBoolean("ended")) return false;
+        boolean demand=ticket.has("kind");
+        if (demand && (state.optInt("version")<2 ||
+                SaleBook.find(state.optJSONArray("items"),ticket.optString("product"))==null)) return false;
+        JSONArray cart=demand ? new JSONArray() : ticket.getJSONArray("cart");
+        if (!demand && MarketOffers.quote(cart,state).saving!=ticket.optLong("saving")) return false;
+        for (int i=0;i<cart.length();i++) {
+            JSONObject line=cart.getJSONObject(i);
+            JSONObject item=SaleBook.find(state.getJSONArray("items"),line.getString("id"));
+            if (item==null || item.getLong("priceKop")!=line.getLong("priceKop")
+                    || (!confirmedTransfer && TeamSales.available(item,queue)<line.getInt("quantity"))) return false;
+        }
+        String request=ticket.getString("request");
+        for (int i=0;i<queue.length();i++)
+            if (request.equals(queue.getJSONObject(i).optString("request"))) return false;
+        if (!demand) MarketDrafts.remove(log,request);
+        queue.put(ticket);
+        return true;
     }
 
     static JSONObject merge(JSONObject source,String marketId,String room,JSONArray remote,JSONArray local) throws JSONException {

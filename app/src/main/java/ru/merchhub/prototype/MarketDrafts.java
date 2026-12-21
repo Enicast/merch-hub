@@ -15,12 +15,15 @@ final class MarketDrafts {
 
     static void park(JSONObject market,String id,JSONArray cart,int method,String seller) throws JSONException {
         MarketStock.ensure(MarketStock.live(market) && cart.length()>0,"Нужен открытый чек");
-        long amount=MarketOffers.quote(cart,market).total;
-        JSONArray carts=list(market);
-        remove(market,id);
+        store(market,id,cart,method,seller,MarketOffers.quote(cart,market).total);
+    }
+
+    static void store(JSONObject store,String id,JSONArray cart,int method,String seller,long amount) throws JSONException {
+        JSONArray carts=list(store);
+        remove(store,id);
         carts.put(new JSONObject().put("id",id).put("cart",new JSONArray(cart.toString()))
                 .put("method",method).put("seller",seller).put("totalKop",amount));
-        market.put("parked",carts);
+        store.put("parked",carts);
     }
 
     static void remove(JSONObject market,String id) {

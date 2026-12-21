@@ -10,6 +10,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
@@ -29,6 +30,10 @@ final class TeamScreen extends StoreUi {
     private final Button sell,chat,people;
     private final EditText message;
     private JSONArray cart=new JSONArray();
+    private String receiptId=TeamSales.id();
+    private int paymentIndex;
+    private Checkout checkout;
+    private JSONObject journal;
     private int tab, seen;
     private boolean busy;
     private String previous="",zone="",undo="",undoProduct="";
@@ -130,7 +135,7 @@ final class TeamScreen extends StoreUi {
         if (busy) {toast("Дождитесь ответа сервера");return true;}
         if (cart.length()==0) return false;
         confirm("Сбросить открытый чек?","Записанные продажи сохранятся.","Сбросить",() -> {
-            cart=new JSONArray();
+            clearCart();
             a.onBackPressed();
         });
         return true;
@@ -144,8 +149,14 @@ final class TeamScreen extends StoreUi {
     private String money(long value) {return a.money(value/100d);}
 
     void render() {
-        JSONObject log=a.team.read(room);
-        if (log==null) {label.setText("Ошибка журнала");return;}
+        journal=a.team.read(room);
+        JSONObject log=journal;
+        if (log==null) {
+            previous="";
+            label.setText("Ошибка журнала");
+            if (checkout!=null) checkout.refreshStock();
+            return;
+        }
         JSONObject state=log.optJSONObject("state");
         JSONArray pending=log.optJSONArray("pending");
         String error=a.team.error(room);
@@ -167,9 +178,11 @@ final class TeamScreen extends StoreUi {
         int last=messages==null || messages.length()==0 ? 0 : messages.optJSONObject(messages.length()-1).optInt("id");
         if (tab==1) seen=last;
         chat.setText(last>seen ? "Чат •" : "Чат");
-        String signature=tab==1 ? "chat"+last : state.toString()+pending.toString()+cart.toString()+tab+error;
+        String signature=tab==1 ? "chat"+last : state.toString()+pending.toString()+cart.toString()+
+                MarketDrafts.list(log).toString()+log.optBoolean("closing")+tab+error;
         if (previous.equals(signature) && tab!=2) return;
         previous=signature;
+        if (checkout!=null) checkout.refreshStock();
         grid.setVisibility(View.GONE);
         zoneBar.removeAllViews();
         scroller.setVisibility(View.VISIBLE);
@@ -219,6 +232,8 @@ final class TeamScreen extends StoreUi {
         scroller.setVisibility(View.GONE);
         grid.setVisibility(View.VISIBLE);
         tiles.notifyDataSetChanged();
+        int held=MarketDrafts.list(journal).length();
+        if (held>0 && cart.length()==0) footer.addView(link("Отложено · "+held,this::drafts),size(FULL,FIT));
         if (cart.length()>0) {
             try {
                 MarketOffers.Quote offer=MarketOffers.quote(cart,state);
@@ -235,6 +250,12 @@ final class TeamScreen extends StoreUi {
         grid.setSelection(0);
     }
 
+    private String photoFile(JSONObject item) {
+        JSONObject p=owner ? SaleBook.find(a.items("products"),item.optString("id")) : null;
+        return p!=null ? p.optString("photoFile") :
+                item.optBoolean("photo") ? TeamPhotos.file(room,item.optInt("photoIndex")) : "";
+    }
+
     private View product(JSONObject item) {
         String key=item.optString("id");
         int left=TeamSales.available(item,backlog);
@@ -242,10 +263,7 @@ final class TeamScreen extends StoreUi {
         int count=line==null ? 0 : line.optInt("quantity");
         LinearLayout tile=group();
         if (count>0) tile.setBackground(a.shape(TINT,BLUE,18));
-        JSONObject p=owner ? SaleBook.find(a.items("products"),key) : null;
-        String file=p!=null ? p.optString("photoFile") :
-                item.optBoolean("photo") ? TeamPhotos.file(room,item.optInt("photoIndex")) : "";
-        View photo=a.photoView(file,158);
+        View photo=a.photoView(photoFile(item),158);
         tile.addView(photo,size(FULL,118));
         LinearLayout copy=column();
         pad(copy,10,5);
@@ -291,8 +309,10 @@ final class TeamScreen extends StoreUi {
             JSONObject line=SaleBook.find(cart,id);
             if (n==0) {
                 for (int i=cart.length()-1;i>=0;i--) if (cart.getJSONObject(i)==line) cart.remove(i);
+                if (cart.length()==0) clearCart();
             } else {
                 if (line==null) {
+                    if (cart.length()>=200) {toast("В одном чеке до 200 позиций");return;}
                     line=new JSONObject().put("id",id).put("priceKop",p.getLong("priceKop"));
                     cart.put(line);
                 }
@@ -302,98 +322,103 @@ final class TeamScreen extends StoreUi {
         } catch (Exception ex) {toast("Проверьте позицию");}
     }
 
+    private void clearCart() {
+        cart=new JSONArray();
+        receiptId=TeamSales.id();
+        paymentIndex=0;
+    }
+
+    private void drafts() {
+        if (journal==null || cart.length()!=0 || busy) return;
+        new SaleControls(a).drafts(MarketDrafts.list(journal),journal.optJSONObject("state").optJSONArray("items"),
+                "Чеки хранятся на этом телефоне и не резервируют товар. При оплате проверим остаток смены.",draft -> {
+                    if (cart.length()>0) return false;
+                    try {
+                        JSONArray lines=new JSONArray(draft.getJSONArray("cart").toString());
+                        receiptId=draft.getString("id");
+                        paymentIndex=Math.min(SaleSheet.PAYMENTS.length-1,Math.max(0,draft.optInt("method")));
+                        cart=lines;
+                        render();
+                        review();
+                        return true;
+                    } catch (JSONException ex) {toast("Не удалось открыть чек");return false;}
+                },id -> {
+                    if (!a.team.discard(room,id)) {toast("Не удалось удалить чек");return false;}
+                    render();
+                    return true;
+                });
+    }
+
     private void review() {
         if (busy) {toast("Дождитесь ответа сервера");return;}
-        try {
-            JSONObject state=a.team.read(room).getJSONObject("state");
-            JSONArray items=state.getJSONArray("items");
-            MarketOffers.Quote offer=MarketOffers.quote(cart,state);
-            StringBuilder description=new StringBuilder();
-            for (int i=0;i<cart.length();i++) {
-                JSONObject line=cart.getJSONObject(i);
-                JSONObject p=SaleBook.find(items,line.getString("id"));
-                description.append(p.getString("name")).append(" × ").append(line.getInt("quantity"))
-                        .append(" · ").append(money(line.getLong("priceKop")*line.getInt("quantity")-offer.discounts[i])).append("\n");
+        if (cart.length()==0 || checkout!=null) return;
+        if (journal==null) {toast("Не удалось открыть журнал");return;}
+        checkout=new Checkout(journal.optJSONObject("state"));
+        checkout.show();
+    }
+
+    private final class Checkout extends SaleSheet {
+        private final String currentId=receiptId;
+
+        Checkout(JSONObject state) {
+            super(TeamScreen.this.a,cart,Mode.TEAM,paymentIndex,owner ? "Автор" : TeamScreen.this.a.team.helperName(),
+                    Transfer.read(state.optJSONObject("transfer")));
+        }
+
+        @Override JSONObject market() {return journal==null ? null : journal.optJSONObject("state");}
+        @Override JSONObject product(String id) {
+            JSONObject state=market();
+            return state==null ? null : SaleBook.find(state.optJSONArray("items"),id);
+        }
+        @Override int stock(String id) {
+            JSONObject item=product(id);
+            return item==null ? 0 : TeamSales.available(item,journal.optJSONArray("pending"));
+        }
+        @Override String photo(JSONObject p) {return photoFile(p);}
+        @Override boolean current() {
+            return a.shared==TeamScreen.this && checkout==this && currentId.equals(receiptId);
+        }
+        @Override boolean ready() {
+            String error=a.team.error(room);
+            return current() && journal!=null && !journal.optBoolean("closing") && !market().optBoolean("ended")
+                    && (owner || error==null || !error.startsWith("Доступ закрыт"));
+        }
+        @Override boolean canTransfer() {return ready() && a.team.available(room,cart);}
+        @Override boolean parked() {
+            return journal!=null && SaleBook.find(MarketDrafts.list(journal),currentId)!=null;
+        }
+        @Override void paymentChanged(int method,String name) {paymentIndex=method;}
+        @Override void closed() {
+            if (checkout!=this) return;
+            if (current() && cart.length()==0) clearCart();
+            checkout=null;
+            if (a.shared==TeamScreen.this) render();
+        }
+        @Override void discard() {
+            if (parked() && !a.team.discard(room,currentId)) {toast("Не удалось удалить чек");return;}
+            clearCart();
+            dialog.dismiss();
+        }
+        @Override void park() {
+            if (!ready() || !a.team.park(room,currentId,cart,paymentIndex)) {
+                toast("Не удалось отложить чек. Проверьте смену и место на телефоне.");
+                return;
             }
-            LinearLayout panel=column();
-            pad(panel,20,12);
-            panel.addView(text(description.toString(),16,INK,false));
-            String[] options={CashRegister.CARD,CashRegister.CASH,CashRegister.TRANSFER};
-            final String[] method={options[0]};
-            Transfer recipient=Transfer.read(state.optJSONObject("transfer"));
-            Button[] accept={null};
-            LinearLayout methods=row();
-            long amount=offer.total;
-            if (offer.saving>0) panel.addView(text("Экономия по акции "+money(offer.saving),15,OK,true));
-            panel.addView(methods);
-            LinearLayout cash=column();
-            EditText given=labeledField(cash,"Получено, ₽","",true);
-            given.setHint("Без сдачи");
-            TextView delta=text("",15,OK,true);
-            cash.addView(delta);
-            panel.addView(cash);
-            Runnable update=() -> {
-                if (accept[0]!=null) accept[0].setText(CashRegister.TRANSFER.equals(method[0])
-                        ? (recipient==null ? "Подтвердить перевод" : "Показать QR") : "Записать продажу");
-                cash.setVisibility(CashRegister.CASH.equals(method[0]) ? View.VISIBLE : View.GONE);
-                for (int i=0;i<3;i++) methods.getChildAt(i).setBackground(options[i].equals(method[0]) ? a.shape(TINT,0,12) : null);
-                try {
-                    long change=CashRegister.change(amount,given.getText().toString());
-                    delta.setTextColor(change>=0 ? OK : ORANGE);
-                    String amountLabel=(change>=0 ? "Сдача " : "Не хватает ")+money(Math.abs(change));
-                    delta.setText(amountLabel);
-                } catch (Exception e) {delta.setText("Проверьте сумму");}
-            };
-            for (String option:options) {
-                Button b=link(TransferUi.label(option),() -> {
-                    method[0]=option;
-                    update.run();
-                    if (recipient!=null && CashRegister.TRANSFER.equals(option) && accept[0].isEnabled())
-                        accept[0].performClick();
-                });
-                pad(b,0,5);
-                methods.addView(b,weight());
+            clearCart();
+            dialog.dismiss();
+            toast("Чек отложен на этом телефоне");
+        }
+        @Override void finish(MarketOffers.Quote offer) throws JSONException {
+            JSONObject ticket=TeamSales.ticket(currentId,cart,paymentMethod()).put("saving",offer.saving);
+            if (!a.team.sell(room,market,ticket,CashRegister.TRANSFER.equals(paymentMethod()))) {
+                toast("Чек не записан. Проверьте остатки и место на телефоне.");
+                render();
+                return;
             }
-            given.addTextChangedListener(new android.text.TextWatcher() {
-                public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-                public void onTextChanged(CharSequence s,int start,int before,int count) {}
-                public void afterTextChanged(android.text.Editable s) {update.run();}
-            });
-            update.run();
-            MerchDialog dialog=new MerchDialog.Builder(a).setTitle("К оплате "+money(amount)).setView(scroll(panel))
-                    .setPositiveButton("Записать продажу",null).setNegativeButton("Назад",null).create();
-            JSONObject ticket=TeamSales.ticket(cart,method[0]).put("saving",offer.saving);
-            Runnable finish=() -> {
-                if (!dialog.isShowing()) return;
-                try {
-                    ticket.put("payment",method[0]);
-                    if (!a.team.sell(room,market,ticket,CashRegister.TRANSFER.equals(method[0]))) {
-                        toast("Чек не записан. Проверьте остатки и место на телефоне.");return;
-                    }
-                    cart=new JSONArray();
-                    dialog.dismiss();
-                    render();
-                    toast("Продажа записана");
-                } catch (Exception e) {toast("Проверьте сумму и позиции");}
-            };
-            dialog.setOnShowListener(d -> {
-                accept[0]=dialog.getButton(-1);
-                accept[0].setOnClickListener(v -> {
-                    if (!dialog.isShowing() || !v.isEnabled()) return;
-                    try {
-                        if (CashRegister.CASH.equals(method[0]) && CashRegister.change(amount,given.getText().toString())<0) {
-                            toast("Недостаточно наличных");return;
-                        }
-                        if (CashRegister.TRANSFER.equals(method[0])) {
-                            if (!a.team.available(room,cart)) {toast("Проверьте остатки");return;}
-                            v.setEnabled(false);
-                            new TransferUi(a).collect(recipient,amount,finish,() -> v.setEnabled(true));
-                        } else finish.run();
-                    } catch (Exception e) {v.setEnabled(true);toast("Проверьте сумму и позиции");}
-                });
-            });
-            dialog.show();
-        } catch (Exception ex) {toast("Проверьте чек");}
+            clearCart();
+            dialog.dismiss();
+            toast("Продажа записана");
+        }
     }
 
     private void messages(JSONArray list) {
@@ -456,13 +481,23 @@ final class TeamScreen extends StoreUi {
                 confirm("Завершить смену?","Для нового подключения понадобится код автора.","Выйти",() ->
                     action("leave",new JSONObject(),r -> leave()));
             }),size(FULL,FIT));
-            if (a.team.error(room)!=null && a.team.error(room).startsWith("Доступ закрыт")) content.addView(link("Ввести новый код",() -> confirm("Повторное подключение",
+            if (a.team.error(room)!=null && a.team.error(room).startsWith("Доступ закрыт")) {
+                if (pending.length()==0 && MarketDrafts.list(journal).length()>0)
+                    content.addView(link("Удалить отложенные чеки и выйти",() -> confirm("Удалить отложенные чеки?",
+                            "Доступ закрыт. Чтобы сохранить чеки, запросите новый код этого маркета.",
+                            "Удалить и выйти",() -> {
+                                JSONObject log=a.team.read(room);
+                                if (log!=null && log.optJSONArray("pending").length()==0) leave();
+                            })),size(FULL,FIT));
+                content.addView(link("Ввести новый код",() -> confirm("Повторное подключение",
                     "Если автор отключил вас, запросите новый код этого же маркета. Неотправленные чеки сохранятся до повторного входа.",
                     "Продолжить",() -> {
-                        if (a.team.read(room).optJSONArray("pending").length()>0) a.team.guest.clear();
+                        JSONObject log=a.team.read(room);
+                        if (log==null || log.optJSONArray("pending").length()>0 || MarketDrafts.list(log).length()>0) a.team.guest.clear();
                         else {a.team.clear(room);a.team.leave();}
                         a.showPage("helper");
                     })),size(FULL,FIT));
+            }
             return;
         }
         section(content,"Помощники",null,null);
@@ -504,7 +539,15 @@ final class TeamScreen extends StoreUi {
     private boolean ready() {
         if (busy) return false;
         if (cart.length()!=0) {toast("Сначала завершите открытый чек");return false;}
-        if (a.team.read(room).optJSONArray("pending").length()>0) {
+        JSONObject log=a.team.read(room);
+        if (log==null) {toast("Не удалось открыть журнал");return false;}
+        if (MarketDrafts.list(log).length()>0) {
+            toast("Сначала оплатите или удалите отложенные чеки");
+            select(0);
+            drafts();
+            return false;
+        }
+        if (log.optJSONArray("pending").length()>0) {
             toast("Дождитесь отправки всех чеков");return false;
         }
         return true;

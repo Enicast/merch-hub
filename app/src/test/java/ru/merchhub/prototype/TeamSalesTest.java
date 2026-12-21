@@ -71,4 +71,63 @@ public class TeamSalesTest {
         assertEquals(b.getString("request"),remaining.getJSONObject(0).getString("request"));
         assertEquals(0,TeamSales.available(new JSONObject().put("id","p").put("quantity",1),remaining));
     }
+    private JSONObject journal() throws Exception {
+        JSONObject item=new JSONObject().put("id","p").put("quantity",3).put("priceKop",1000);
+        JSONObject deal=new JSONObject().put("units",2).put("base",1000).put("amount",1500)
+                .put("ids",new JSONArray().put("p"));
+        JSONObject state=new JSONObject().put("items",new JSONArray().put(item)).put("deals",new JSONArray().put(deal));
+        return new JSONObject().put("state",state).put("pending",new JSONArray());
+    }
+
+    @Test public void parkingSurvivesRefreshAndOnlyFinalTicketConsumesStock() throws Exception {
+        JSONObject log=journal();
+        JSONArray cart=check().getJSONArray("cart");
+        String id=TeamSales.id();
+        TeamSales.park(log,id,cart,0);
+        cart.getJSONObject(0).put("quantity",2);
+        assertEquals(1,MarketDrafts.list(log).getJSONObject(0).getJSONArray("cart").getJSONObject(0).getInt("quantity"));
+        TeamSales.park(log,id,cart,1);
+        log=new JSONObject(log.toString()).put("state",journal().getJSONObject("state"));
+        assertEquals(1,MarketDrafts.list(log).length());
+        JSONObject draft=MarketDrafts.list(log).getJSONObject(0);
+        assertEquals(1,draft.getInt("method"));
+        assertEquals(1500,draft.getLong("totalKop"));
+        JSONObject item=log.getJSONObject("state").getJSONArray("items").getJSONObject(0);
+        assertEquals(3,TeamSales.available(item,log.getJSONArray("pending")));
+        JSONObject sale=TeamSales.ticket(id,draft.getJSONArray("cart"),CashRegister.CASH).put("saving",500);
+        assertTrue(TeamSales.enqueue(log,sale,false));
+        assertEquals(0,MarketDrafts.list(log).length());
+        assertEquals(1,TeamSales.available(item,log.getJSONArray("pending")));
+        assertEquals(1,log.getJSONArray("pending").length());
+        assertFalse(log.getJSONObject("state").has("parked"));
+    }
+
+    @Test public void rejectedOrRepeatedPaymentCannotLoseOrDuplicateDraft() throws Exception {
+        JSONObject log=journal(),sale=check();
+        TeamSales.park(log,sale.getString("request"),sale.getJSONArray("cart"),0);
+        assertFalse(TeamSales.enqueue(log,sale.put("saving",1),false));
+        sale.put("saving",0);
+        JSONObject line=sale.getJSONArray("cart").getJSONObject(0);
+        line.put("priceKop",1);
+        assertFalse(TeamSales.enqueue(log,sale,false));
+        line.put("priceKop",1000);
+        assertFalse(TeamSales.enqueue(log.put("closing",true),sale,false));
+        assertEquals(1,MarketDrafts.list(log).length());
+        assertEquals(0,log.getJSONArray("pending").length());
+        assertTrue(TeamSales.enqueue(log.put("closing",false),sale,false));
+        assertFalse(TeamSales.enqueue(log,sale,false));
+        assertEquals(1,log.getJSONArray("pending").length());
+    }
+
+    @Test public void stockChangeAfterOpeningQrOnlyAllowsConfirmedTransfer() throws Exception {
+        JSONObject log=journal(),sale=check();
+        log.getJSONObject("state").getJSONArray("items").getJSONObject(0).put("quantity",0);
+        assertFalse(TeamSales.enqueue(log,sale,false));
+        assertFalse(TeamSales.enqueue(log,sale,true));
+        sale.put("payment",CashRegister.TRANSFER);
+        assertFalse(TeamSales.enqueue(log,sale,false));
+        assertTrue(TeamSales.enqueue(log,sale,true));
+        assertFalse(TeamSales.enqueue(log,sale,true));
+        assertEquals(1,log.getJSONArray("pending").length());
+    }
 }

@@ -34,8 +34,11 @@ final class TeamSync {
     }
 
     String helper() {return a.getSharedPreferences("team",0).getString("room","");}
-    boolean setHelper(String room) {return a.getSharedPreferences("team",0).edit().putString("room",room).commit();}
-    void leave() {guest.clear();setHelper("");}
+    String helperName() {return a.getSharedPreferences("team",0).getString("name","Помощник");}
+    boolean setHelper(String room,String name) {
+        return a.getSharedPreferences("team",0).edit().putString("room",room).putString("name",name).commit();
+    }
+    void leave() {guest.clear();setHelper("",null);}
     String error(String room) {return errors.get(room);}
     void hide(String room) {dismissed.edit().putString(room,error(room)).apply();}
     boolean muted(String room) {
@@ -89,14 +92,33 @@ final class TeamSync {
         return sell(room,market,ticket,false);
     }
 
+    boolean park(String room,String id,JSONArray cart,int method) {
+        try {
+            JSONObject log=read(room);
+            if (log==null) return false;
+            TeamSales.park(log,id,cart,method);
+            return write(room,log);
+        } catch (Exception ex) {return false;}
+    }
+
+    boolean discard(String room,String id) {
+        JSONObject log=read(room);
+        if (log==null) return false;
+        MarketDrafts.remove(log,id);
+        return write(room,log);
+    }
+
     boolean available(String room,JSONArray cart) {
         try {
             JSONObject log=read(room);
-            JSONArray items=log.getJSONObject("state").getJSONArray("items");
+            JSONObject state=log.getJSONObject("state");
+            if (log.optBoolean("closing") || state.optBoolean("ended") || cart.length()==0 || cart.length()>200) return false;
+            JSONArray items=state.getJSONArray("items");
             for (int i=0;i<cart.length();i++) {
                 JSONObject line=cart.getJSONObject(i);
                 JSONObject item=SaleBook.find(items,line.getString("id"));
-                if (item==null || TeamSales.available(item,log.getJSONArray("pending"))<line.getInt("quantity")) return false;
+                if (item==null || item.getLong("priceKop")!=line.getLong("priceKop") ||
+                        TeamSales.available(item,log.getJSONArray("pending"))<line.getInt("quantity")) return false;
             }
             return true;
         } catch (Exception ex) {return false;}
@@ -106,23 +128,9 @@ final class TeamSync {
     // another device in the meantime must not erase a transfer already received here.
     boolean sell(String room,String market,JSONObject ticket,boolean confirmedTransfer) {
         try {
-            if (confirmedTransfer && !CashRegister.TRANSFER.equals(ticket.optString("payment"))) return false;
-            JSONObject log=read(room), state=log.getJSONObject("state");
-            if (log.optBoolean("closing") || (market==null && errors.getOrDefault(room,"").startsWith("Доступ закрыт"))) return false;
-            JSONArray queue=log.getJSONArray("pending");
-            if (state.optBoolean("ended")) return false;
-            boolean demand=ticket.has("kind");
-            if (demand && (state.optInt("version")<2 ||
-                    SaleBook.find(state.optJSONArray("items"),ticket.optString("product"))==null)) return false;
-            JSONArray cart=demand ? new JSONArray() : ticket.getJSONArray("cart");
-            if (!demand && MarketOffers.quote(cart,state).saving!=ticket.optLong("saving")) return false;
-            for (int i=0;i<cart.length();i++) {
-                JSONObject line=cart.getJSONObject(i);
-                JSONObject item=SaleBook.find(state.getJSONArray("items"),line.getString("id"));
-                if (item==null || item.getLong("priceKop")!=line.getLong("priceKop")
-                        || (!confirmedTransfer && TeamSales.available(item,queue)<line.getInt("quantity"))) return false;
-            }
-            queue.put(ticket);
+            JSONObject log=read(room);
+            if (log==null || (market==null && errors.getOrDefault(room,"").startsWith("Доступ закрыт"))) return false;
+            if (!TeamSales.enqueue(log,ticket,confirmedTransfer)) return false;
             if (!write(room,log)) return false;
             // A crash between journal and owner ledger is repaired by replay on next sync.
             try {
