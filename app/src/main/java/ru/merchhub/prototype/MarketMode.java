@@ -133,7 +133,7 @@ final class MarketMode extends StoreUi {
         switch (screen) {
             case "costs": go("count");break;
             case "count": go("stock");break;
-            case "receipts": case "stock": go("sell");break;
+            case "receipts": case "cash": case "stock": go("sell");break;
             case "ranking": case "archive": go("report");break;
             default: a.openMarket(current());
         }
@@ -324,6 +324,59 @@ final class MarketMode extends StoreUi {
         return timer;
     }
 
+    private void parked(JSONObject m) {
+        JSONArray carts=MarketDrafts.list(m);
+        LinearLayout rows=column();
+        pad(rows,18,8);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Отложенные чеки")
+                .setView(scroll(rows)).setNegativeButton("Готово",null).create();
+        rows.addView(text("Оплатите или удалите отложенные чеки перед закрытием маркета. Они не списывают товар.",14,MUTED,false));
+        for (int i=0;i<carts.length();i++) {
+            JSONObject draft=carts.optJSONObject(i);
+            JSONArray cart=draft.optJSONArray("cart");
+            StringBuilder title=new StringBuilder();
+            for (int j=0;j<cart.length();j++) {
+                JSONObject line=cart.optJSONObject(j);
+                JSONObject item=SaleBook.find(MarketStock.goods(m),line.optString("id"));
+                if (j>0) title.append(", ");
+                title.append(item==null ? "Товар" : item.optString("name")).append(" × ").append(line.optInt("quantity"));
+            }
+            gap(rows,10);
+            LinearLayout card=group();
+            entry(card,"receipt",BLUE,a.money(draft.optLong("totalKop")/100d),title.toString(),() -> {
+                if (sale.hasItems()) {toast("Сначала отложите или завершите открытый чек");return;}
+                dialog.dismiss();
+                sale.resumeCart(draft);
+            });
+            card.addView(link("Удалить",() -> new AlertDialog.Builder(a).setTitle("Удалить отложенный чек?")
+                    .setMessage(title).setNegativeButton("Нет",null).setPositiveButton("Удалить",(d,w) -> {
+                        if (sale.hasItems()) {toast("Сначала закройте текущий чек");return;}
+                        if (a.editMarket(id,(data,store) -> MarketDrafts.remove(store,draft.optString("id")))) {
+                            dialog.dismiss(); go(screen);
+                        }
+                    }).show()),size(FULL,FIT));
+            rows.addView(card);
+        }
+        dialog.show();
+    }
+
+    private void options(JSONObject m,MarketReport report) {
+        android.content.SharedPreferences prefs=a.getSharedPreferences("appearance",0);
+        boolean awake=prefs.getBoolean("marketAwake",false);
+        java.util.List<String> choices=new java.util.ArrayList<>();
+        choices.add(awake ? "Разрешить гасить экран" : "Не гасить экран на маркете");
+        choices.add("Сверить кассу");
+        JSONObject latest=report.checks.isEmpty() ? null : report.checks.get(report.checks.size()-1);
+        if (latest!=null) choices.add("Отменить последний чек № "+latest.optInt("number")+" · "+a.money(latest.optLong("totalKop")/100d));
+        new AlertDialog.Builder(a).setTitle(m.optString("name")).setItems(choices.toArray(new String[0]),(dialog,index) -> {
+            if (index==0) {
+                prefs.edit().putBoolean("marketAwake",!awake).apply();
+                go(screen);
+            } else if (index==1) go("cash");
+            else refund(latest,null);
+        }).setNegativeButton("Назад",null).show();
+    }
+
     private View trading(JSONObject m,MarketReport report) {
         LinearLayout root=column(), head=column();
         pad(head,16,6);
@@ -334,8 +387,12 @@ final class MarketMode extends StoreUi {
         caption.addView(limit(text("●  "+m.optString("name"),18,INK,true),1));
         caption.addView(countdown(m));
         title.addView(caption,weight());
+        int held=MarketDrafts.list(m).length();
+        if (held>0) title.addView(link("Отложено · "+held,() -> parked(current())));
+        title.addView(circle("more","Параметры маркета",false,() -> options(current(),report)));
         head.addView(title);
         root.addView(head);
+        root.setKeepScreenOn(a.getSharedPreferences("appearance",0).getBoolean("marketAwake",false));
         if ("sell".equals(screen)) {
             LinearLayout panel=summary(report);
             tap(panel,() -> go("receipts"));
@@ -345,6 +402,7 @@ final class MarketMode extends StoreUi {
         } else {
             LinearLayout page=page();
             if ("receipts".equals(screen)) checks(page,report);
+            else if ("cash".equals(screen)) new CashScreen(a,m,report).render(page,() -> go("cash"),true);
             else stock(page,m);
             root.addView(scroll(page),new LinearLayout.LayoutParams(FULL,0,1));
         }
@@ -357,9 +415,9 @@ final class MarketMode extends StoreUi {
         refreshCart();
         LinearLayout tabs=group(), choices=row();
         pad(choices,4,4);
-        String[] pages={"sell","receipts","stock"};
-        String[] labels={"Продажа","Чеки","Остатки"};
-        String[] icons={"brand","receipt","box"};
+        String[] pages={"sell","receipts","cash","stock"};
+        String[] labels={"Продажа","Чеки","Касса","Остатки"};
+        String[] icons={"brand","receipt","pay","box"};
         for (int i=0;i<pages.length;i++) {
             String dest=pages[i];
             boolean active=screen.equals(dest);
@@ -414,6 +472,7 @@ final class MarketMode extends StoreUi {
         gap(page,12);
         page.addView(button("Завершить маркет",true,() -> {
             if (sale.hasItems()) {toast("Сначала завершите или очистите открытый чек");return;}
+            if (MarketDrafts.list(current()).length()>0) {parked(current());return;}
             go("count");
         }),size(FULL,FIT));
         section(page,"Осталось по товарам",null,null);
@@ -536,23 +595,25 @@ final class MarketMode extends StoreUi {
                 dialog.dismiss();
                 sale.correct(check);
             }),size(FULL,FIT));
-            Button refund=link("Вернуть весь чек",() -> {
-                if (sale.hasItems()) {toast("Сначала завершите открытый чек");return;}
-                new AlertDialog.Builder(a).setTitle("Оформить возврат?")
-                        .setMessage("Товары вернутся в остаток маркета. Выручка уменьшится на "+
-                                a.money(check.optLong("totalKop")/100d)+". Деньги покупателю верните отдельно.")
-                        .setNegativeButton("Отмена",null).setPositiveButton("Вернуть",(d,w) -> {
-                            if (a.editMarket(id,(data,m) -> SaleBook.reverse(data,m,
-                                    SaleBook.find(data.getJSONArray("receipts"),check.getString("id")),
-                                    System.currentTimeMillis()))) {
-                                dialog.dismiss();
-                                go("receipts");
-                            }
-                        }).show();
-            });
+            Button refund=link("Вернуть весь чек",() -> refund(check,dialog));
             refund.setTextColor(ORANGE);
             body.addView(refund,size(FULL,FIT));
         }
         dialog.show();
+    }
+
+    private void refund(JSONObject check,Dialog dialog) {
+        if (sale.hasItems()) {toast("Сначала завершите открытый чек");return;}
+        new AlertDialog.Builder(a).setTitle("Отменить чек № "+check.optInt("number")+"?")
+                .setMessage("Товары вернутся в остаток маркета. Выручка уменьшится на "+
+                        a.money(check.optLong("totalKop")/100d)+". Деньги покупателю верните отдельно.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Вернуть",(d,w) -> {
+                    if (a.editMarket(id,(data,m) -> SaleBook.reverse(data,m,
+                            SaleBook.find(data.getJSONArray("receipts"),check.getString("id")),
+                            System.currentTimeMillis()))) {
+                        if (dialog!=null) dialog.dismiss();
+                        go("receipts");
+                    }
+                }).show();
     }
 }

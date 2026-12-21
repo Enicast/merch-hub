@@ -207,6 +207,7 @@ final class MarketClosing extends StoreUi {
         page.addView(rows);
         page.addView(link("+ Добавить расход",() -> expense(-1)),size(FULL,FIT));
         page.addView(text("Транспорт, упаковка, комиссия и другие расходы. Стол учитывается один раз.",14,MUTED,false));
+        new CashScreen(a,m,r).render(page,() -> next("costs"),false);
         section(page,"Предварительный итог",null,null);
         LinearLayout totals=group();
         metric(totals,"Выручка",money(r.revenue),INK);
@@ -341,6 +342,7 @@ final class MarketClosing extends StoreUi {
         chart.addView(figures(new String[]{"Чеки","Продано","Средний чек"},
                 new String[]{""+r.checks.size(),r.quantity+" шт.",money(r.average)}));
         page.addView(chart);
+        new CashScreen(a,m,r).render(page,null,true);
         gap(page,14);
         page.addView(button("Что продавалось →",true,() -> next("ranking")),size(FULL,FIT));
         section(page,"Расходы",null,null);
@@ -410,9 +412,13 @@ final class MarketClosing extends StoreUi {
     }
 
     private void share(String date,MarketReport r) {
+        CashRegister till=new CashRegister(r);
         StringBuilder text=new StringBuilder(m.optString("name")).append(" · ").append(date)
                 .append("\nПрибыль ").append(money(r.profit))
                 .append("\nВыручка ").append(money(r.revenue))
+                .append("\nНаличные ").append(money(till.cash))
+                .append("\nКарта ").append(money(till.card))
+                .append("\nСБП ").append(money(till.transfer))
                 .append("\nРасходы ").append(money(r.spent))
                 .append("\nСебестоимость проданного ").append(money(r.cost))
                 .append("\nАренда стола ").append(money(r.table));

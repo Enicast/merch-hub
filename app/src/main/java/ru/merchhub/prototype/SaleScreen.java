@@ -2,6 +2,7 @@ package ru.merchhub.prototype;
 
 import android.app.Dialog;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -20,7 +21,7 @@ import java.util.UUID;
 final class SaleScreen extends StoreUi {
     private JSONArray cart = new JSONArray();
     private final String marketId;
-    private static final String[] PAYMENTS={"Карта","Наличные","СБП"};
+    private static final String[] PAYMENTS={CashRegister.CARD,CashRegister.CASH,CashRegister.TRANSFER};
     private String seller;
     private int paymentIndex;
     private boolean replacing;
@@ -86,6 +87,17 @@ final class SaleScreen extends StoreUi {
         } catch (JSONException e) {clear();toast("Не удалось прочитать чек");}
     }
 
+    void resumeCart(JSONObject draft) {
+        if (hasItems()) {toast("Сначала отложите или завершите текущий чек");return;}
+        try {
+            cart=new JSONArray(draft.getJSONArray("cart").toString());
+            receiptId=draft.getString("id");
+            seller=draft.optString("seller");
+            paymentIndex=Math.min(PAYMENTS.length-1,Math.max(0,draft.optInt("method")));
+            review();
+        } catch (JSONException e) {clear();toast("Не удалось открыть чек");}
+    }
+
     void start(JSONObject p) {
         if (p!=null) {
             if (available(p)<=0) {toast("Товар недоступен для продажи");return;}
@@ -115,12 +127,25 @@ final class SaleScreen extends StoreUi {
         LinearLayout top = row();
         boolean event=!marketId.isEmpty();
         top.addView(text(replacing ? "Исправить чек" : "Новая продажа",22,INK,true),weight());
-        top.addView(link("Закрыть",dialog::dismiss));
+        if (!event || replacing) top.addView(link("Закрыть",dialog::dismiss));
         content.addView(top);
         gap(content,8);
         LinearLayout list = column();
         content.addView(scroll(list),new LinearLayout.LayoutParams(FULL,FIT,1));
         EditText author=new EditText(a);
+        LinearLayout cash=group();
+        pad(cash,12,8);
+        EditText received=labeledField(cash,"Получено, ₽","",true);
+        received.setHint("Без сдачи");
+        LinearLayout bills=row();
+        for (String value:new String[]{"500","1000","2000","5000"}) {
+            Button bill=link(value,() -> received.setText(value));
+            pad(bill,0,4);
+            bills.addView(bill,weight());
+        }
+        cash.addView(bills);
+        TextView change=text("",17,OK,true);
+        Runnable[] recalculate=new Runnable[1];
         if (event) {
             LinearLayout payment=group(), methods=row();
             pad(methods,4,4);
@@ -134,6 +159,8 @@ final class SaleScreen extends StoreUi {
                 pad(method,2,6);
                 tap(method,() -> {
                     paymentIndex=chosen;
+                    received.setText("");
+                    recalculate[0].run();
                     for (int j=0;j<methods.getChildCount();j++) {
                         Button b=(Button)methods.getChildAt(j);
                         b.setSelected(j==chosen);
@@ -155,6 +182,7 @@ final class SaleScreen extends StoreUi {
         } else {
             content.addView(text("Продажа вне маркета",14,MUTED,false));
         }
+        content.addView(change);
         TextView total = text("",20,INK,true);
         pad(total,4,12);
         content.addView(total);
@@ -162,22 +190,43 @@ final class SaleScreen extends StoreUi {
         content.addView(confirm,size(FULL,FIT));
         Runnable calculate = () -> {
             try {
-                long sum=0, items=0;
-                for (int i=0;i<cart.length();i++) {
-                    JSONObject line = cart.getJSONObject(i);
-                    items+=line.getInt("quantity");
-                    sum = Math.addExact(sum,Math.multiplyExact(line.getLong("priceKop"),(long)line.getInt("quantity")));
-                }
+                boolean isCash=event && CashRegister.CASH.equals(PAYMENTS[paymentIndex]);
+                cash.setVisibility(isCash ? View.VISIBLE : View.GONE);
+                change.setVisibility(isCash ? View.VISIBLE : View.GONE);
+                change.setText("");
+                long sum=CashRegister.total(cart), items=0;
+                for (int i=0;i<cart.length();i++) items+=cart.getJSONObject(i).getInt("quantity");
                 total.setText(items+" шт.   ·   "+a.money(sum/100.0));
-                confirm.setEnabled(cart.length()>0);
-            } catch (ArithmeticException | JSONException error) {
+                long delta=0;
+                if (isCash) {
+                    try {
+                        delta=CashRegister.change(sum,received.getText().toString());
+                        change.setTextColor(delta<0 ? ORANGE : OK);
+                        change.setText(delta==0 ? "Без сдачи" :
+                                (delta>0 ? "Сдача  " : "Не хватает  ")+a.money(Math.abs(delta)/100d));
+                    } catch (IllegalArgumentException ex) {
+                        change.setTextColor(ORANGE);
+                        change.setText("Проверьте сумму наличных");
+                        confirm.setEnabled(false);
+                        return;
+                    }
+                }
+                confirm.setEnabled(cart.length()>0 && delta>=0);
+            } catch (ArithmeticException | IllegalArgumentException | JSONException error) {
                 confirm.setEnabled(false);
                 total.setText("Проверьте сумму");
             }
         };
+        recalculate[0]=calculate;
+        received.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            public void afterTextChanged(android.text.Editable s) {calculate.run();}
+        });
         Runnable draw = new Runnable() {
             @Override public void run() {
                 list.removeAllViews();
+                if (event) list.addView(cash);
                 LinearLayout lines = group();
                 list.addView(lines);
                 for (int i=0;i<cart.length();i++) {
@@ -258,13 +307,31 @@ final class SaleScreen extends StoreUi {
                 }),size(FULL,FIT));
                 if (event) list.addView(link(replacing ? "Отменить исправление" : "Очистить чек",() -> {
                     boolean correction=replacing;
+                    if (SaleBook.find(MarketDrafts.list(a.market.current()),receiptId)!=null
+                            && !a.editMarket(marketId,(data,m) -> MarketDrafts.remove(m,receiptId))) return;
                     clear();
                     dialog.dismiss();
-                    if (correction) a.market.go("receipts");
+                    a.market.go(correction ? "receipts" : "sell");
                 }),size(FULL,FIT));
                 calculate.run();
             }
         };
+        if (event && !replacing) {
+            Button park=link("Отложить",() -> {
+                String name=author.getText().toString().trim();
+                if (a.editMarket(marketId,(data,m) -> MarketDrafts.park(m,receiptId,cart,paymentIndex,name))) {
+                    clear();
+                    dialog.dismiss();
+                    a.market.go("sell");
+                    toast("Чек отложен. Товар спишется при оплате.");
+                }
+            });
+            top.addView(park);
+            Button close=link("×",dialog::dismiss);
+            close.setContentDescription("Закрыть чек");
+            close.setTextSize(24);
+            top.addView(close,size(40,44));
+        }
         draw.run();
         content.setFocusableInTouchMode(true);
         content.requestFocus();

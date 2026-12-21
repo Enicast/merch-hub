@@ -43,7 +43,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Native Android Views prototype; all records stay in this app's private storage. */
+/** Native Android Views with local storage and optional manual backups. */
 public class MainActivity extends Activity {
     private static final String STORE = "merch_hub_native_v1";
     private static final int EXPORT_REQUEST = 201, PHOTO_REQUEST = 202;
@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private JSONObject data;
     private ProductTags tags;
     private LinearLayout root, body, navigation;
+    String pendingCloud;
     private String current = "home", pendingExport;
     private java.util.function.Consumer<String> photoResult;
 
@@ -101,7 +102,10 @@ public class MainActivity extends Activity {
         market = new MarketMode(this,bundle);
         shelves = new ShelvesScreen(this,bundle);
         supply = new SupplyScreen(this,bundle);
-        if (bundle!=null) exportExcel=bundle.getBoolean("exportExcel");
+        if (bundle!=null) {
+            exportExcel=bundle.getBoolean("exportExcel");
+            pendingCloud=bundle.getString("pendingCloud");
+        }
         if ("supply".equals(current) && supply.shelf()==null) current="shelves";
         if ("session".equals(current) && market.current()==null) current="markets";
         if (bundle != null) {
@@ -354,6 +358,9 @@ public class MainActivity extends Activity {
     }
     ProductTags tags() { return tags; }
     SaleScreen sales() { return sale; }
+    String savedStore() {
+        return dataReadable ? getSharedPreferences(STORE,MODE_PRIVATE).getString("data",null) : null;
+    }
     String shopName() { return getSharedPreferences(STORE, MODE_PRIVATE).getString("shop", "Мерч-хаб"); }
     void nameShop(String name) { getSharedPreferences(STORE, MODE_PRIVATE).edit().putString("shop", name).apply(); }
     void checkUpdates() { UpdateChecker.check(this,true); }
@@ -402,6 +409,7 @@ public class MainActivity extends Activity {
             case "session": page = market.create(); break;
             case "markets": page = MarketsScreen.create(this); break;
             case "archive": page=archive.create(); break;
+            case "cloud": page=new CloudScreen(this).create(); break;
             case "account": page=new AccountScreen(this).create(); break;
             case "settings": page=new SettingsScreen(this).create(); break;
             case "more": page = new TodayScreen(this).more(); break;
@@ -409,7 +417,7 @@ public class MainActivity extends Activity {
             default: current="home"; page = new TodayScreen(this).home();
         }
         body.addView(page,new LinearLayout.LayoutParams(-1,-1));
-        boolean detail = current.equals("account") || current.equals("archive") || current.equals("settings") || current.equals("supply") || current.equals("session") || current.equals("product") || current.equals("shelf");
+        boolean detail = current.equals("cloud") || current.equals("account") || current.equals("archive") || current.equals("settings") || current.equals("supply") || current.equals("session") || current.equals("product") || current.equals("shelf");
         if ("home".equals(current) || "settings".equals(current)) body.post(UpdateChecker::proceed);
         navigation.setVisibility(detail ? View.GONE : View.VISIBLE);
         if (detail) return;
@@ -674,6 +682,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putString("current",current);
         out.putString("pendingExport",pendingExport);
+        out.putString("pendingCloud",pendingCloud);
         out.putString("detailId",detailId);
         out.putString("detailOrigin",detailOrigin);
         out.putString("selectedShelf",selectedShelf);
@@ -687,6 +696,13 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
+        if (requestCode==CloudScreen.EXPORT) {
+            String path=pendingCloud;
+            pendingCloud=null;
+            if (resultCode==RESULT_OK && data!=null && data.getData()!=null)
+                CloudScreen.download(this,path,data.getData());
+            return;
+        }
         if (requestCode==Themes.IMPORT || requestCode==Themes.EXPORT) {
             if (resultCode==RESULT_OK && data!=null && data.getData()!=null)
                 Themes.file(this, requestCode, data.getData());
@@ -726,6 +742,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {ui.toast("Не удалось подготовить таблицу");}
     }
     @Override public void onBackPressed() {
+        if ("cloud".equals(current)) {showPage("account");return;}
         if ("supply".equals(current)) {supply.back();return;}
         if ("session".equals(current)) {market.back();return;}
         if ("markets".equals(current) && MarketsScreen.goBack(this)) return;

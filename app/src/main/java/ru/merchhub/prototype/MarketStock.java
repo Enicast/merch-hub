@@ -141,6 +141,7 @@ final class MarketStock {
                       long tableKop, JSONArray expenses, long now) throws JSONException {
         JSONObject m=require(data,id);
         ensure(live(m),"Маркет уже закрыт или ещё не начат");
+        ensure(MarketDrafts.list(m).length()==0,"Проверьте отложенные чеки");
         ensure(tableKop>=0,"Укажите стоимость стола");
         JSONArray lines=goods(m);
         ensure(counted.size()==lines.length(),"Пересчитайте все позиции");

@@ -435,6 +435,8 @@ final class CatalogScreen extends StoreUi {
                 JSONObject p = items.optJSONObject(i);
                 if (matches(p,selected,requireAll)) visible.add(p);
             }
+            if (marketSale!=null) visible.sort((p,q) -> Boolean.compare(
+                    MarketDrafts.favorite(event,q),MarketDrafts.favorite(event,p)));
             notifyDataSetChanged();
             restorePosition(0);
         }
@@ -483,6 +485,28 @@ final class CatalogScreen extends StoreUi {
             FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(FIT,FIT,Gravity.BOTTOM|Gravity.END);
             badgeParams.setMargins(0,0,dp(8),dp(8));
             square.addView(badge,badgeParams);
+            if (marketSale!=null) {
+                boolean favorite=MarketDrafts.favorite(event,product);
+                Button pin=link(favorite ? "★" : "☆",() -> {
+                    String key=product.optString("id");
+                    if (a.editMarket(event.optString("id"),(data,m) -> {
+                        JSONObject line=SaleBook.find(MarketStock.goods(m),key);
+                        MarketStock.ensure(line!=null && MarketStock.live(m),"Товар недоступен");
+                        line.put("favorite",!favorite);
+                    })) {
+                        event=a.market.current();
+                        update();
+                    }
+                });
+                pin.setBackground(a.shape(CARD,0,22));
+                pin.setTextColor(favorite ? ORANGE : INK);
+                pin.setTextSize(21);
+                pad(pin,0,0);
+                pin.setContentDescription((favorite ? "Открепить " : "Закрепить вверху ")+product.optString("name"));
+                FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(42),dp(42),Gravity.TOP|Gravity.END);
+                lp.setMargins(0,dp(6),dp(6),0);
+                square.addView(pin,lp);
+            }
             tile.addView(square,size(FULL,FIT));
             gap(tile,6);
             String name = product.optString("name");

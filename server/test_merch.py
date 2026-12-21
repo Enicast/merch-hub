@@ -1,0 +1,128 @@
+import io
+import json
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+import merch
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "shop.db"
+        self.app = merch.create_app(self.db)
+        self.first = merch.provision(self.db, "alex", "Значки")
+        self.shop = self.first["shop"]
+        self.path = "/shops/" + self.shop + "/snapshots"
+
+    def request(self, method, path, data=None, token="", status=200):
+        raw = merch.encode(data or {})
+        response = []
+        env = {"REQUEST_METHOD": method, "PATH_INFO": merch.BASE + path,
+               "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)),
+               "wsgi.input": io.BytesIO(raw), "HTTP_AUTHORIZATION": "Bearer " + token}
+        body = b"".join(self.app(env, lambda s, h: response.append(s)))
+        self.assertEqual(status, int(response[0][:3]))
+        return json.loads(body)
+
+    def signin(self, info, status=200):
+        return self.request("POST", "/login", {"device": "Pixel", "login": info["login"],
+                                                  "code": info["code"]}, status=status)
+
+    def snapshot(self, base=0, key="a"):
+        return {"base": base, "requestId": key, "snapshot": {"format": 1, "name": "Кот",
+                "store": {"products": [{"id":"p"}], "shelves": [], "markets": []}}}
+
+    def test_device_lifecycle_and_replay(self):
+        primary = self.signin(self.first)
+        first = primary["token"]
+        self.signin(self.first, 401)
+        self.request("GET", "/me", status=401)
+        code = self.request("POST", "/code", token=first)
+        code["login"] = "alex"
+        second = self.signin(code)
+        self.signin(code, 401)
+        self.assertEqual(2, len(self.request("GET", "/me", token=first)["devices"]))
+        self.request("DELETE", "/devices/" + second["device"], token=first)
+        self.request("GET", "/me", token=second["token"], status=401)
+        self.request("GET", "/me", token=first)
+
+    def test_ttl_and_attempts(self):
+        for i in range(5):
+            self.signin({"login":"alex", "code":"WRONG"}, 401)
+        self.signin(self.first, 401)
+        x = merch.provision(self.db, "ann", "Other")
+        with patch("merch.time.time", return_value=x["expires"]):
+            self.signin(x, 401)
+
+    def test_new_code_invalidates_old_and_can_be_cancelled(self):
+        token = self.signin(self.first)["token"]
+        old = self.request("POST", "/code", token=token)
+        new = self.request("POST", "/code", token=token)
+        self.signin({**old, "login":"alex"}, 401)
+        self.request("DELETE", "/code", token=token)
+        self.signin({**new, "login":"alex"}, 401)
+
+    def test_isolation_and_shared_access(self):
+        token = self.signin(self.first)["token"]
+        other = self.signin(merch.provision(self.db, "bob", "Other"))["token"]
+        peer = self.signin(merch.provision(self.db, "vera", existing=self.shop))["token"]
+        self.request("PUT", self.path, self.snapshot(), token)
+        self.request("GET", self.path, token=other, status=404)
+        self.request("GET", self.path + "/1", token=other, status=404)
+        self.request("PUT", self.path, self.snapshot(1, "b"), other, 404)
+        self.request("PUT", self.path, self.snapshot(1, "b"), peer)
+        self.assertEqual(2, self.request("GET", self.path, token=token)["revision"])
+        self.assertEqual(self.snapshot()["snapshot"], self.request("GET", self.path+"/1", token=peer)["snapshot"])
+
+    def test_concurrent_updates_and_deduplication(self):
+        token = self.signin(self.first)["token"]
+        self.request("PUT", self.path, self.snapshot(), token)
+        self.request("PUT", self.path, self.snapshot(), token)
+        self.request("PUT", self.path, self.snapshot(0, "b"), token, 409)
+        def save(key):
+            try:
+                with closing(merch.connect(self.db)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    merch.snapshots(db, "test", self.shop, "PUT", None, self.snapshot(1, key), 1)
+            except merch.Problem as error:
+                return error.status
+            return 200
+        with closing(merch.connect(self.db)) as db, db:
+            db.execute("INSERT INTO accounts VALUES('test','test',1)")
+            db.execute("INSERT INTO members VALUES(?, 'test')", (self.shop,))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual([200,409], sorted(pool.map(save, ["first","second"])))
+
+    def test_retain_twenty_and_restore_without_secrets(self):
+        token = self.signin(self.first)["token"]
+        for n in range(22):
+            self.request("PUT", self.path, self.snapshot(n,str(n)), token)
+        self.request("POST", "/code", token=token)
+        copy = self.db.with_name("backup.sqlite3")
+        merch.backup(self.db, copy)
+        with closing(merch.connect(copy)) as db:
+            for table, count in (("codes",0),("devices",0),("accounts",1),("members",1),("snapshots",20)):
+                self.assertEqual(count, db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0])
+        self.app = merch.create_app(copy)
+        self.request("GET", "/me", token=token, status=401)
+        other = self.signin(merch.provision(copy, "test", existing=self.shop))["token"]
+        self.assertEqual(22, self.request("GET", self.path, token=other)["revision"])
+        self.assertEqual(self.snapshot()["snapshot"], self.request("GET", self.path+"/22", token=other)["snapshot"])
+
+    def test_invalid_store_and_unauthenticated_write(self):
+        obj = self.snapshot()
+        self.request("PUT", self.path, obj, status=401)
+        token = self.signin(self.first)["token"]
+        obj["snapshot"]["store"]["token"] = "invalid"
+        self.request("PUT", self.path, obj, token, 400)
+        self.assertEqual(0, self.request("GET", self.path, token=token)["revision"])
+
+
+if __name__ == "__main__":
+    unittest.main()

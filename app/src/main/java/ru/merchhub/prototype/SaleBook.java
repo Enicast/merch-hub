@@ -125,8 +125,12 @@ final class SaleBook {
         if (market!=null) {
             market.put("seller",seller.trim());
             market.remove("countDraft");
+            market.remove("countedKop");
+            MarketDrafts.remove(market,receiptId);
             // Refuse the sale if the combined cost cannot be represented in the report.
-            MarketReport.read(market,receipts,0,null);
+            MarketReport report=MarketReport.read(market,receipts,0,null);
+            if (market.has("openingKop"))
+                new CashRegister(report).expected(market.getLong("openingKop"));
         }
         return next;
     }
@@ -159,6 +163,7 @@ final class SaleBook {
         MarketStock.ensure(net>=0 && m.getInt("receiptCount")>0,"Проверьте чеки маркета");
         m.put("receiptsKop",net).put("receiptCount",m.getInt("receiptCount")-1).put("revenue",net/100d);
         m.remove("countDraft");
+        m.remove("countedKop");
         JSONArray versions=receipt.optJSONArray("versions");
         if (versions==null) receipt.put("versions",versions=new JSONArray());
         versions.put(new JSONObject().put("at",now).put("lines",lines).put("totalKop",receipt.getLong("totalKop"))

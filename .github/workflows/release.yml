@@ -115,6 +115,14 @@ jobs:
               subprocess.run(["adb","exec-out","screencap","-p"],stdout=screenshot,check=True)
           account = tap(more,"Мой аккаунт")
           assert find(account,"Логин") is not None
+          if find(account,"Устройства и копии") is None:
+              width,height = map(int,re.findall(r'\d+',account.find("node").get("bounds"))[-2:])
+              shell("input","swipe",str(width//2),str(3*height//4),str(width//2),str(height//4),"450")
+              account=screen()
+          cloud = tap(account,"Устройства и копии")
+          assert find(cloud,"Одноразовый код") is not None
+          assert find(cloud,"Войти") is not None
+          account = tap(cloud,"Назад")
           more = tap(account,"Назад")
           assert find(more,"Мой аккаунт") is not None
           assert title_position(more,"Ещё")==anchor

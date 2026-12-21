@@ -1,0 +1,96 @@
+package ru.merchhub.prototype;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import java.util.Collections;
+import static org.junit.Assert.*;
+
+public class CashRegisterTest {
+    private JSONObject start() throws Exception {
+        JSONObject p=new JSONObject().put("id","p").put("stock",8).put("price",10).put("cost",2);
+        JSONObject m=new JSONObject().put("id","m").put("accepted",true);
+        JSONObject data=new JSONObject().put("markets",new JSONArray().put(m))
+                .put("products",new JSONArray().put(p));
+        MarketStock.select(data,"m",Collections.singletonMap("p",6),true);
+        MarketStock.pack(m,"p",true);
+        MarketStock.start(data,"m",100L);
+        return data;
+    }
+
+    private JSONArray cart() throws Exception {
+        return new JSONArray().put(new JSONObject().put("id","p").put("quantity",2).put("priceKop",1255));
+    }
+
+    private JSONObject pay(JSONObject data,String id,String method,long time,boolean replace) throws Exception {
+        return SaleBook.record(data,id,"2026-10-12",time,"m",cart(),method,"Аня",replace);
+    }
+
+    private CashRegister register(JSONObject data) throws Exception {
+        return new CashRegister(MarketReport.read(MarketStock.require(data,"m"),data.optJSONArray("receipts"),0,null));
+    }
+
+    @Test public void changingPaymentCannotOverflowTheFloat() throws Exception {
+        JSONObject data=pay(start(),"a",CashRegister.CARD,200L,false);
+        MarketStock.require(data,"m").put("openingKop",Long.MAX_VALUE);
+        assertThrows(ArithmeticException.class,() -> pay(data,"a",CashRegister.CASH,300L,true));
+        assertEquals(2510,register(data).card);
+    }
+
+    @Test public void money() throws Exception {
+        long total=CashRegister.total(cart());
+        assertEquals(2510,total);
+        assertEquals(0,CashRegister.change(total,""));
+        assertEquals(0,CashRegister.change(total,"25,10"));
+        assertEquals(-1,CashRegister.change(total,"25.09"));
+        assertEquals(7490,CashRegister.change(total,"100"));
+        assertThrows(IllegalArgumentException.class,() -> CashRegister.change(total,"1.003"));
+        JSONArray bad=cart();
+        bad.getJSONObject(0).put("priceKop",Long.MAX_VALUE);
+        assertThrows(ArithmeticException.class,() -> CashRegister.total(bad));
+    }
+
+    @Test public void parkDoesNotSellOrAllowClosingAndPaymentConsumesOnlyOneDraft() throws Exception {
+        JSONObject data=start(), m=MarketStock.require(data,"m");
+        JSONArray lines=cart();
+        MarketDrafts.park(m,"a",lines,1,"Аня");
+        MarketDrafts.park(m,"b",cart(),0,"Катя");
+        lines.getJSONObject(0).put("quantity",7);
+        MarketDrafts.park(m,"b",cart(),2,"Катя");
+        assertEquals(2,MarketDrafts.list(m).length());
+        assertEquals(2,MarketDrafts.list(m).getJSONObject(0).getJSONArray("cart").getJSONObject(0).getInt("quantity"));
+        assertEquals(6,MarketStock.sellable(data,data.getJSONArray("products").getJSONObject(0),"m"));
+        assertTrue(register(data).hours.isEmpty());
+        assertThrows(IllegalArgumentException.class,() -> MarketStock.close(data,"m",
+                Collections.singletonMap("p",6),"",0,null,200L));
+        JSONObject next=pay(data,"a",CashRegister.CASH,200L,false);
+        JSONArray drafts=MarketDrafts.list(MarketStock.require(next,"m"));
+        assertEquals(1,drafts.length());
+        assertEquals("b",drafts.getJSONObject(0).getString("id"));
+        assertThrows(IllegalArgumentException.class,() -> pay(next,"a",CashRegister.CASH,201L,false));
+        assertEquals(2,MarketDrafts.list(m).length());
+    }
+
+    @Test public void correctionsKeepTimeAndReturnsInvalidateReconciliation() throws Exception {
+        JSONObject data=pay(start(),"a",CashRegister.CARD,200L,false);
+        data=pay(data,"b",CashRegister.CASH,201L,false);
+        data=pay(data,"c",CashRegister.TRANSFER,86400200L,false);
+        CashRegister till=register(data);
+        assertEquals(2510,till.cash);
+        assertEquals(2510,till.card);
+        assertEquals(2510,till.transfer);
+        assertEquals(3510,till.expected(1000));
+        assertEquals(2,till.hours.size());
+        MarketStock.require(data,"m").put("countedKop",3510);
+        data=pay(data,"a",CashRegister.CASH,86400300L,true);
+        JSONObject m=MarketStock.require(data,"m");
+        assertFalse(m.has("countedKop"));
+        assertEquals(5020,register(data).hours.values().iterator().next().amount);
+        assertEquals(0,register(data).card);
+        m.put("countedKop",5020);
+        SaleBook.reverse(data,m,data.getJSONArray("receipts").getJSONObject(1),86400400L);
+        assertFalse(m.has("countedKop"));
+        assertEquals(2510,register(data).cash);
+        assertEquals(5020,m.getLong("receiptsKop"));
+    }
+}

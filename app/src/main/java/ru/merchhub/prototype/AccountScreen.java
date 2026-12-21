@@ -82,9 +82,11 @@ final class AccountScreen extends StoreUi {
         LinearLayout fields=group();
         entry(fields,"person",BLUE,"Имя",profile.getString("name","Указать имя"),() -> edit("name","Имя"));
         entry(fields,"edit",OK,"Логин",profile.getString("login","Указать логин"),() -> edit("login","Логин"));
+        entry(fields,"updates",BLUE,"Устройства и копии",new CloudSession(a).present()
+                ? "Управление доступом и копиями" : "Войти по приглашению",() -> a.showPage("cloud"));
         page.addView(fields);
         gap(page,12);
-        page.addView(text("Профиль хранится на этом устройстве. Логин пока не используется для входа с других устройств.",14,MUTED,false));
+        page.addView(text("Профиль хранится на телефоне. Логин подставляется при входе. Изменение здесь не меняет логин на сервере.",14,MUTED,false));
         return scroll(page);
     }
 
