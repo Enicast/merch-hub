@@ -20,17 +20,22 @@ final class CloudSession {
     private static final String PROVIDER="AndroidKeyStore";
     private final SharedPreferences prefs;
 
-    CloudSession(Context context) { prefs=context.getSharedPreferences("cloud",0); }
+    private final String alias;
+    CloudSession(Context context) { this(context,false); }
+    CloudSession(Context context,boolean helper) {
+        prefs=context.getSharedPreferences(helper ? "helper-session" : "cloud",0);
+        alias=helper ? ALIAS+"-helper" : ALIAS;
+    }
 
     boolean present() {return prefs.contains("session");}
 
     private SecretKey key(boolean create) throws Exception {
         KeyStore store=KeyStore.getInstance(PROVIDER);
         store.load(null);
-        SecretKey existing=(SecretKey)store.getKey(ALIAS,null);
+        SecretKey existing=(SecretKey)store.getKey(alias,null);
         if (existing!=null || !create) return existing;
         KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,PROVIDER);
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS,
+        generator.init(new KeyGenParameterSpec.Builder(alias,
                 KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());

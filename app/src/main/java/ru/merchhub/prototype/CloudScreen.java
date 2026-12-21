@@ -65,7 +65,7 @@ final class CloudScreen extends StoreUi {
         busy=true;
         message.setTextColor(MUTED);
         message.setText("Подключаемся…");
-        boolean login="/login".equals(path);
+        boolean login="/login".equals(path) || "/register".equals(path) || "/recover".equals(path);
         new Thread(() -> {
             try {
                 String token=login ? null : session.read();
@@ -73,6 +73,7 @@ final class CloudScreen extends StoreUi {
                 if (login) {
                     try {
                         session.save(result.getString("token"));
+                        a.getSharedPreferences("profile",0).edit().putString("login",result.getString("login")).apply();
                     } catch (Exception problem) {
                         session.clear();
                         try {
@@ -99,9 +100,13 @@ final class CloudScreen extends StoreUi {
                         return;
                     }
                     String why;
-                    if (status==401) why="Код недействителен. Проверьте логин или запросите новый код.";
+                    if (status==401 && "/recover".equals(path)) why="Проверьте логин и резервный код.";
+                    else if (status==429) why="Слишком много попыток. Попробуйте позже.";
+                    else if (status==409 && login) why="Логин занят. Выберите другой или войдите в свой аккаунт.";
+                    else if (status==401) why="Код недействителен. Проверьте логин или запросите новый код.";
                     else if (status==409) why="На сервере уже есть более свежая копия. Обновите список и проверьте её перед отправкой.";
                     else if (status==413) why="Размер копии превышает 8 МБ.";
+                    else if (status==400 && "/register".equals(path)) why="Проверьте логин и название.";
                     else if (status==400) why=login ? "Проверьте логин и код." : "Проверьте название и данные магазина.";
                     else if (status==404) why="Запись больше недоступна. Обновите список.";
                     else if (problem instanceof java.security.GeneralSecurityException) {
@@ -121,34 +126,89 @@ final class CloudScreen extends StoreUi {
         return !a.isFinishing() && !a.isDestroyed() && page.isAttachedToWindow();
     }
 
-    private void login() {
-        message.setText("Вход по приглашению. Первый код выдаёт администратор. Для нового телефона нажмите «Добавить устройство» на уже подключённом.");
+    private void login() { form("login",a.getSharedPreferences("profile",0).getString("login","")); }
+
+    private void form(String mode,String initial) {
+        if (busy) return;
+        while (page.getChildCount()>3) page.removeViewAt(3);
+        boolean signup="register".equals(mode), recover="recover".equals(mode);
+        LinearLayout tabs=row();
+        EditText login=new EditText(a);
+        message.setTextColor(MUTED);
+        message.setText(signup ? "Выберите свободный логин. Этот телефон станет первым доверенным устройством." :
+                recover ? "Для восстановления понадобится резервный код из 20 знаков. Старые устройства будут отключены." :
+                "Для нового телефона нажмите «Добавить устройство» на уже подключённом.");
+        gap(page,12);
+        tabs.addView(button("Создать аккаунт",signup,() -> form("register",login.getText().toString())),weight());
+        gap(tabs,6);
+        tabs.addView(button("Вход",!signup && !recover,() -> form("login",login.getText().toString())),weight());
+        page.addView(tabs);
         LinearLayout form=group();
         gap(page,12);
         pad(form,16,12);
-        EditText login=labeledField(form,"Логин",a.getSharedPreferences("profile",0).getString("login",""),false);
-        EditText code=labeledField(form,"Одноразовый код","",false);
-        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        code.setSaveEnabled(false);
-        if (Build.VERSION.SDK_INT>=26) code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        form.addView(text("Логин",14,INK,true));
+        login.setSingleLine(true);
+        login.setTextColor(INK);
+        login.setContentDescription("Логин");
+        login.setText(initial);
+        login.setHint("От 3 до 40 знаков");
+        form.addView(login);
+        EditText field=labeledField(form,signup ? "Название" : recover ? "Резервный код" : "Одноразовый код",
+                signup ? a.shopName() : "",false);
+        if (!signup) {
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            field.setSaveEnabled(false);
+            if (Build.VERSION.SDK_INT>=26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        }
         page.addView(form);
         gap(page,14);
-        page.addView(button("Войти",true,() -> {
+        page.addView(button(signup ? "Продолжить" : recover ? "Восстановить доступ" : "Войти",true,() -> {
             if (busy) return;
             String name=login.getText().toString().trim().toLowerCase(Locale.ROOT);
-            String otp=code.getText().toString().trim().replace(" ","").toUpperCase(Locale.ROOT);
-            if (!name.matches("[a-zа-яё0-9._-]{3,40}") || !otp.matches("[2-9A-HJ-NP-Z]{10}")) {
-                toast("Проверьте логин и код из 10 знаков");
-                return;
+            if (!name.matches("[a-zа-яё0-9._-]{3,40}")) {toast("Логин от 3 до 40 букв, цифр, точек, дефисов и подчёркиваний");return;}
+            String value=field.getText().toString().trim();
+            if (signup && (value.isEmpty() || value.length()>64)) {toast("Название от 1 до 64 знаков");return;}
+            if (!signup) {
+                value=RecoveryCode.clean(value);
+                if (!value.matches("[2-9A-HJ-NP-Z]{"+(recover ? 20 : 10)+"}")) {
+                    toast(recover ? "Введите 20 знаков резервного кода" : "Введите код из 10 знаков");return;
+                }
             }
-            code.setText("");
             try {
-                JSONObject body=new JSONObject().put("login",name).put("code",otp).put("device",Build.MODEL);
-                request("POST","/login",body,result -> a.showPage("cloud"));
+                JSONObject body=new JSONObject().put("login",name).put("device",Build.MODEL)
+                        .put(signup ? "shop" : "code",value);
+                if (signup || recover) recovery("/"+mode,body);
+                else { field.setText(""); request("POST","/login",body,result -> a.showPage("cloud")); }
             } catch (org.json.JSONException invalid) {toast("Проверьте данные для входа");}
         }),size(FULL,FIT));
+        if (!signup && !recover)
+            page.addView(link("Нет доступа к старому телефону",() -> form("recover",login.getText().toString())),size(FULL,FIT));
         gap(page,12);
-        page.addView(text("При входе передаются логин, код и модель устройства. Магазин остаётся на телефоне. Копии отправляются вручную.",14,MUTED,false));
+        page.addView(text("Данные магазина остаются на телефоне. Копии отправляются вручную.",14,MUTED,false));
+    }
+
+    private void recovery(String path,JSONObject body) {
+        String key=RecoveryCode.create();
+        LinearLayout box=column();
+        pad(box,20,12);
+        box.addView(text("Запишите код и храните отдельно от телефона. Он понадобится, если вы потеряете доступ ко всем устройствам. Никому его не сообщайте.",15,INK,false));
+        TextView value=text(RecoveryCode.display(key),20,BLUE,true);
+        value.setTypeface(android.graphics.Typeface.MONOSPACE);
+        value.setGravity(Gravity.CENTER);
+        pad(value,0,15);
+        box.addView(value);
+        box.addView(text("/register".equals(path) ? "Подтвердите создание аккаунта после записи кода." :
+                "Прежний резервный код перестанет действовать."+
+                ("/recover".equals(path) ? " Все другие устройства будут отключены." : ""),14,MUTED,false));
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Резервный код").setView(scroll(box))
+                .setNegativeButton("Отмена",null).setPositiveButton("Код записан",(d,w) -> {
+                    try {
+                        body.put("recovery",key);
+                        request("POST",path,body,result -> a.showPage("cloud"));
+                    } catch (org.json.JSONException ex) {toast("Не удалось сохранить код");}
+                }).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
     }
 
     private static String date(long seconds) {
@@ -185,6 +245,7 @@ final class CloudScreen extends StoreUi {
         gap(page,12);
         page.addView(button("Добавить устройство",true,() ->
                 request("POST","/code",new JSONObject(),info -> showCode(login,info))),size(FULL,FIT));
+        page.addView(link("Новый резервный код",() -> recovery("/recovery",new JSONObject())),size(FULL,FIT));
         page.addView(link("Выйти на этом устройстве",() -> disconnect(current,"",true)),size(FULL,FIT));
     }
 

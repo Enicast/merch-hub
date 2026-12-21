@@ -72,13 +72,14 @@ final class MarketClosing extends StoreUi {
     }
 
     private void reconcile(LinearLayout page,LinearLayout footer) {
-        long taken=0, sold=0;
+        long taken=0, sold=0, left=0;
         for (int i=0;i<goods.length();i++) {
+            left+=MarketStock.remaining(goods.optJSONObject(i));
             taken+=goods.optJSONObject(i).optInt("quantity");
             sold+=goods.optJSONObject(i).optInt("sold");
         }
         page.addView(figures(new String[]{"Взяли","Продали","Осталось"},
-                new String[]{""+taken,""+sold,""+(taken-sold)}));
+                new String[]{""+taken,""+sold,""+left}));
         section(page,"Вернуть на склад",null,null);
         page.addView(text("Исправьте количество, если оно отличается от учёта.",15,MUTED,false));
         gap(page,12);
@@ -96,7 +97,7 @@ final class MarketClosing extends StoreUi {
             for (int i=0;i<goods.length();i++) {
                 JSONObject line=goods.optJSONObject(i);
                 int n=counts.get(line.optString("id"));
-                if (MarketStock.remaining(line)!=n) differences++;
+                if (MarketStock.remaining(line)!=n || line.optInt("sold")>line.optInt("quantity")) differences++;
                 total+=n;
             }
             summary.setText("К возврату "+total+" шт. · "+(differences==0 ? "всё сходится" : "расхождений "+differences));
@@ -114,6 +115,8 @@ final class MarketClosing extends StoreUi {
             row.addView(a.photo(line,46),size(46,46));
             gap(row,8);
             caption.addView(text(name,15,INK,true));
+            int over=line.optInt("sold")-line.optInt("quantity");
+            if (over>0) caption.addView(text("Продано сверх резерва · "+over+" шт.",13,ORANGE,true));
             TextView detail=text("",13,MUTED,false);
             caption.addView(detail);
             row.addView(caption,weight());
@@ -222,6 +225,8 @@ final class MarketClosing extends StoreUi {
                 for (int i=0;i<goods.length();i++) {
                     JSONObject item=goods.optJSONObject(i);
                     int delta=counts.get(item.optString("id"))-MarketStock.remaining(item);
+                    int extra=item.optInt("sold")-item.optInt("quantity");
+                    if (extra>0) question.append(item.optString("name")).append(" · сверх резерва ").append(extra).append(" шт.\n");
                     if (delta!=0) question.append(item.optString("name")).append("  ")
                             .append(delta>0 ? "+" : "").append(delta).append(" шт.\n");
                 }
@@ -360,6 +365,8 @@ final class MarketClosing extends StoreUi {
         for (int i=0;i<goods.length();i++) {
             JSONObject line=goods.optJSONObject(i);
             int n=line.optInt("returned"), delta=n-MarketStock.remaining(line);
+            int over=line.optInt("sold")-line.optInt("quantity");
+            if (over>0) metric(returned,line.optString("name")+" · сверх резерва",over+" шт.",ORANGE);
             metric(returned,line.optString("name"),n+" шт."+(delta==0 ? "" : " ("+(delta>0 ? "+" : "")+delta+")"),
                     delta==0 ? INK : ORANGE);
         }

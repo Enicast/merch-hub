@@ -149,6 +149,11 @@ final class MarketMode extends StoreUi {
     View create() {
         JSONObject m=current();
         review=null;
+        if (m.has("teamId") && MarketStock.live(m)) {
+            screen="sell";
+            a.shared=new TeamScreen(a,m.optString("teamId"),id);
+            return a.shared.create();
+        }
         if ("pack".equals(screen)) return packing(m);
         try {
             if ("count".equals(screen) || "costs".equals(screen))
@@ -366,6 +371,7 @@ final class MarketMode extends StoreUi {
         java.util.List<String> choices=new java.util.ArrayList<>();
         choices.add(awake ? "Разрешить гасить экран" : "Не гасить экран на маркете");
         choices.add("Сверить кассу");
+        choices.add("Помощники и чат");
         JSONObject latest=report.checks.isEmpty() ? null : report.checks.get(report.checks.size()-1);
         if (latest!=null) choices.add("Отменить последний чек № "+latest.optInt("number")+" · "+a.money(latest.optLong("totalKop")/100d));
         new AlertDialog.Builder(a).setTitle(m.optString("name")).setItems(choices.toArray(new String[0]),(dialog,index) -> {
@@ -373,8 +379,14 @@ final class MarketMode extends StoreUi {
                 prefs.edit().putBoolean("marketAwake",!awake).apply();
                 go(screen);
             } else if (index==1) go("cash");
+            else if (index==2) invite(m);
             else refund(latest,null);
         }).setNegativeButton("Назад",null).show();
+    }
+
+    private void invite(JSONObject m) {
+        if (sale.hasItems()) {toast("Сначала завершите чек или отложите его");return;}
+        new HelperScreen(a).start(m);
     }
 
     private View trading(JSONObject m,MarketReport report) {
@@ -389,6 +401,7 @@ final class MarketMode extends StoreUi {
         title.addView(caption,weight());
         int held=MarketDrafts.list(m).length();
         if (held>0) title.addView(link("Отложено · "+held,() -> parked(current())));
+        title.addView(circle("person","Помощники и чат",false,() -> invite(current())));
         title.addView(circle("more","Параметры маркета",false,() -> options(current(),report)));
         head.addView(title);
         root.addView(head);
@@ -442,7 +455,7 @@ final class MarketMode extends StoreUi {
     private void stock(LinearLayout page,JSONObject m) {
         page.addView(title("Остатки"));
         JSONArray goods=MarketStock.goods(m);
-        long taken=0, sold=0;
+        long taken=0, sold=0, remaining=0;
         LinearLayout list=group();
         for (int i=0;i<goods.length();i++) {
             JSONObject item=goods.optJSONObject(i);
@@ -457,12 +470,15 @@ final class MarketMode extends StoreUi {
             label.addView(text("Взяли "+item.optInt("quantity")+" · продали "+item.optInt("sold"),13,MUTED,false));
             row.addView(label,weight());
             int left=MarketStock.remaining(item);
+            remaining+=left;
+            int extra=item.optInt("sold")-item.optInt("quantity");
+            if (extra>0) label.addView(text("Сверх резерва · "+extra+" шт.",14,ORANGE,true));
             row.addView(text(left+" шт.",16,left<=2 ? ORANGE : OK,true));
             list.addView(row);
         }
         gap(page,12);
         LinearLayout totals=figures(new String[]{"Взяли","Продали","Осталось"},
-                new String[]{""+taken,""+sold,""+(taken-sold)});
+                new String[]{""+taken,""+sold,""+remaining});
         gap(totals,8);
         ProgressBar bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1000);

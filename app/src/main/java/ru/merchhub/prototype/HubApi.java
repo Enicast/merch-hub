@@ -26,8 +26,8 @@ final class HubApi {
         try {
             http.setInstanceFollowRedirects(false);
             http.setUseCaches(false);
-            http.setConnectTimeout(10000);
-            http.setReadTimeout(20000);
+            http.setConnectTimeout(path.startsWith("/teams/") ? 4000 : 10000);
+            http.setReadTimeout(path.startsWith("/teams/") ? 6000 : 20000);
             http.setRequestMethod(method);
             http.setRequestProperty("Accept","application/json");
             if (token!=null) http.setRequestProperty("Authorization","Bearer "+token);

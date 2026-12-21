@@ -113,6 +113,10 @@ jobs:
           more = page
           with open("more.png","wb") as screenshot:
               subprocess.run(["adb","exec-out","screencap","-p"],stdout=screenshot,check=True)
+          helper = tap(more,"Я помощник")
+          assert find(helper,"Код маркета") is not None
+          assert find(helper,"Подключиться") is not None
+          more = tap(helper,"Назад")
           account = tap(more,"Мой аккаунт")
           assert find(account,"Логин") is not None
           if find(account,"Устройства и копии") is None:
@@ -122,10 +126,17 @@ jobs:
           cloud = tap(account,"Устройства и копии")
           assert find(cloud,"Одноразовый код") is not None
           assert find(cloud,"Войти") is not None
-          account = tap(cloud,"Назад")
+          signup = tap(cloud,"Создать аккаунт")
+          assert find(signup,"Название") is not None
+          assert find(signup,"Продолжить") is not None
+          account = tap(signup,"Назад")
           more = tap(account,"Назад")
           assert find(more,"Мой аккаунт") is not None
           assert title_position(more,"Ещё")==anchor
+          if find(more,"Настройки") is None:
+              width,height = map(int,re.findall(r'\d+',more.find("node").get("bounds"))[-2:])
+              shell("input","swipe",str(width//2),str(3*height//4),str(width//2),str(height//4),"450")
+              more=screen()
           settings = tap(more,"Настройки")
           assert find(settings,"Название") is not None
           themes = tap(settings,"Тема")

@@ -83,7 +83,7 @@ final class AccountScreen extends StoreUi {
         entry(fields,"person",BLUE,"Имя",profile.getString("name","Указать имя"),() -> edit("name","Имя"));
         entry(fields,"edit",OK,"Логин",profile.getString("login","Указать логин"),() -> edit("login","Логин"));
         entry(fields,"updates",BLUE,"Устройства и копии",new CloudSession(a).present()
-                ? "Управление доступом и копиями" : "Войти по приглашению",() -> a.showPage("cloud"));
+                ? "Управление доступом и копиями" : "Создать аккаунт или войти",() -> a.showPage("cloud"));
         page.addView(fields);
         gap(page,12);
         page.addView(text("Профиль хранится на телефоне. Логин подставляется при входе. Изменение здесь не меняет логин на сервере.",14,MUTED,false));

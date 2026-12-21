@@ -267,6 +267,7 @@ final class TodayScreen extends StoreUi {
         page.addView(new AccountScreen(a).menuItem());
         gap(page,16);
         LinearLayout features = group();
+        entry(features,"person",BLUE,"Я помощник","Продажи и чат на маркете",() -> a.showPage("helper"));
         entry(features,"box",0xff8151d0,"Производство","Типографии, коллективные заказы, тиражи",
                 () -> a.showPage("production"));
         entry(features,"history",BLUE,"История продаж","Все записанные чеки",() -> a.sales().history(null));

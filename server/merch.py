@@ -1,4 +1,5 @@
-"""Small invitation-only store API. Mounted below /merch-hub/v1 by Caddy."""
+"""Store API. Caddy is the only public ingress."""
+import team
 import argparse
 import hashlib
 import hmac
@@ -34,6 +35,13 @@ CREATE TABLE IF NOT EXISTS codes (
     account TEXT PRIMARY KEY REFERENCES accounts, digest TEXT NOT NULL, issuer TEXT,
     expires INTEGER NOT NULL, attempts INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recovery (
+    account TEXT PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, digest TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS throttle (
+    bucket TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS throttle_expiry ON throttle(expires);
 CREATE TABLE IF NOT EXISTS snapshots (
     shop TEXT NOT NULL REFERENCES shops, revision INTEGER NOT NULL,
     actor TEXT NOT NULL REFERENCES accounts, created INTEGER NOT NULL,
@@ -59,7 +67,7 @@ def connect(path):
 def initialize(path):
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + team.SCHEMA)
 
 
 def text(value, limit=64):
@@ -86,23 +94,75 @@ def issue(db, account, issuer, now):
     return {"code": code, "expires": now + TTL}
 
 
-def provision(path, name, shop_name=None, existing=None):
-    """Administrative enrollment only. No public sign-up or unauthenticated code generation."""
-    name = login(name)
-    if bool(shop_name) == bool(existing):
-        raise Problem(400, "choose_shop")
-    with closing(connect(path)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        user, shop, now = uuid.uuid4().hex, existing or uuid.uuid4().hex, int(time.time())
-        if db.execute("SELECT 1 FROM accounts WHERE login=?", (name,)).fetchone():
-            raise Problem(409, "login_taken")
-        if existing and not db.execute("SELECT 1 FROM shops WHERE id=?", (shop,)).fetchone():
-            raise Problem(404, "shop_not_found")
-        db.execute("INSERT INTO accounts VALUES(?,?,?)", (user, name, now))
-        if not existing:
-            db.execute("INSERT INTO shops VALUES(?,?)", (shop, text(shop_name)))
-        db.execute("INSERT INTO members VALUES(?,?)", (shop, user))
-        return {"login": name, "shop": shop, **issue(db, user, None, now)}
+def limit(db, key, total, seconds, now):
+    row = db.execute("SELECT count,expires FROM throttle WHERE bucket=?", (key,)).fetchone()
+    if row and row["expires"] > now:
+        if row["count"] >= total:
+            raise Problem(429, "slow_down")
+        db.execute("UPDATE throttle SET count=count+1 WHERE bucket=?", (key,))
+    else:
+        db.execute("DELETE FROM throttle WHERE expires<=?", (now,))
+        db.execute("INSERT OR REPLACE INTO throttle VALUES(?,?,1)", (key, now + seconds))
+
+
+def capacity(db):
+    pages = db.execute("PRAGMA page_count").fetchone()[0] - db.execute("PRAGMA freelist_count").fetchone()[0]
+    if pages * db.execute("PRAGMA page_size").fetchone()[0] >= 2 * 1024**3:
+        raise Problem(507, "storage_full")
+
+
+def credential(db, account, user, name, now):
+    token, key = secrets.token_urlsafe(32), uuid.uuid4().hex
+    db.execute("DELETE FROM devices WHERE account=? AND expires<=?", (account, now))
+    db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?)",
+               (key, account, name, digest(token), now, now + 90 * 86400))
+    return {"token": token, "device": key, "login": user}
+
+
+def recovery_digest(account, code):
+    if not isinstance(code, str) or not re.fullmatch(r"[2-9A-HJ-NP-Z]{20}", code):
+        raise Problem(400, "invalid_recovery")
+    return digest("recovery:" + account + ":" + code)
+
+
+def revoke_all(db, account):
+    db.execute("DELETE FROM codes WHERE account=?", (account,))
+    db.execute("DELETE FROM devices WHERE account=?", (account,))
+    team.disconnect_all(db, account)
+
+
+def register(db, data, now):
+    if set(data) != {"login", "device", "shop", "recovery"}:
+        raise Problem(400, "invalid_registration")
+    name = login(data["login"])
+    shop_name, model = text(data["shop"]), text(data["device"])
+    if db.execute("SELECT 1 FROM accounts WHERE login=?", (name,)).fetchone():
+        raise Problem(409, "login_taken")
+    capacity(db)
+    limit(db, "registrations", 120, 3600, now)
+    user, shop = uuid.uuid4().hex, uuid.uuid4().hex
+    secret = recovery_digest(user, data["recovery"])
+    db.execute("INSERT INTO accounts VALUES(?,?,?)", (user, name, now))
+    db.execute("INSERT INTO recovery VALUES(?,?)", (user, secret))
+    db.execute("INSERT INTO shops VALUES(?,?)", (shop, shop_name))
+    db.execute("INSERT INTO members VALUES(?,?)", (shop, user))
+    return credential(db, user, name, model, now)
+
+
+def recover(db, data, now):
+    name = login(data.get("login"))
+    model = text(data.get("device"))
+    row = db.execute("""SELECT r.* FROM recovery r JOIN accounts a ON r.account=a.id
+                        WHERE a.login=?""", (name,)).fetchone()
+    if not row or not hmac.compare_digest(row["digest"], recovery_digest(row["account"], data.get("code"))):
+        raise Problem(401, "invalid_recovery")
+    user = row["account"]
+    new = recovery_digest(user, data.get("recovery"))
+    if new == row["digest"]:
+        raise Problem(400, "replace_code")
+    db.execute("UPDATE recovery SET digest=? WHERE account=?", (new, user))
+    revoke_all(db, user)
+    return credential(db, user, name, model, now)
 
 
 def redeem(db, data, now):
@@ -119,10 +179,7 @@ def redeem(db, data, now):
         db.commit()  # A failed attempt must survive the rejected request.
         raise Problem(401, "invalid_code")
     db.execute("DELETE FROM codes WHERE account=?", (account,))
-    token, key = secrets.token_urlsafe(32), uuid.uuid4().hex
-    db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?)",
-               (key, account, name, digest(token), now, now + 90 * 86400))
-    return {"token": token, "device": key, "login": user}
+    return credential(db, account, user, name, now)
 
 
 def authenticate(db, header, now):
@@ -182,6 +239,8 @@ def snapshots(db, user, shop, method, version, data, now):
         return {"revision": previous[1]}
     if latest != base:
         raise Problem(409, "stale_revision", revision=latest)
+    capacity(db)
+    limit(db, "snapshots:" + user, 90, 3600, now)
     db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?)",
                (shop, latest + 1, user, now, request, payload))
     db.execute("DELETE FROM snapshots WHERE shop=? AND revision<=?", (shop, latest + 1 - 20))
@@ -192,6 +251,14 @@ def dispatch(db, method, path, auth, data, now):
     if method == "GET" and path == "/health":
         db.execute("SELECT 1 FROM accounts LIMIT 1")
         return {"status": "ok"}
+    if method == "POST" and path == "/register":
+        return register(db, data, now)
+    if method == "POST" and path == "/recover":
+        return recover(db, data, now)
+    if method == "POST" and path == "/assist":
+        return team.join(db, data, now)
+    if path.startswith("/teams/"):
+        return team.dispatch(db, method, path, auth, data, now)
     if method == "POST" and path == "/login":
         return redeem(db, data, now)
     actor = authenticate(db, auth, now)
@@ -202,6 +269,9 @@ def dispatch(db, method, path, auth, data, now):
                                      WHERE m.account=? ORDER BY s.name""", user),
                 "devices": rows(db, """SELECT id,name,seen,expires FROM devices WHERE account=? AND expires>?
                                        ORDER BY seen DESC""", user, now)}
+    if path == "/recovery" and method == "POST":
+        db.execute("INSERT OR REPLACE INTO recovery VALUES(?,?)", (user, recovery_digest(user, data.get("recovery"))))
+        return {"changed": True}
     if path == "/code" and method == "POST":
         return issue(db, user, actor["id"], now)
     if path == "/code" and method == "DELETE":
@@ -230,7 +300,9 @@ def create_app(path=DB):
             if not url.startswith(BASE + "/"):
                 raise Problem(404, "not_found")
             length = int(env.get("CONTENT_LENGTH") or "0")
-            if length < 0 or length > LIMIT:
+            route = url[len(BASE):]
+            public = method == "POST" and route in ("/register","/recover","/login","/assist")
+            if length < 0 or length > LIMIT or (public and length > 2048):
                 raise Problem(413, "too_large")
             if method in ("POST", "PUT") and env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
                 raise Problem(415, "expected_json")
@@ -240,8 +312,19 @@ def create_app(path=DB):
                 raise Problem(400, "expected_object")
             with closing(connect(path)) as db, db:
                 db.execute("BEGIN IMMEDIATE")
-                result = dispatch(db, method, url[len(BASE):], env.get("HTTP_AUTHORIZATION",""),
-                                  data, int(time.time()))
+                now = int(time.time())
+                if public:
+                    # Only our directly connected Caddy can reach this listener.
+                    origin = env.get("HTTP_X_FORWARDED_FOR", env.get("REMOTE_ADDR","local")).split(",")[-1].strip()
+                    source = digest(origin)
+                    limit(db, "auth:" + source, 60, 300, now)
+                    if route == "/register":
+                        limit(db, "signup:" + source, 12, 3600, now)
+                    if route == "/recover":
+                        limit(db, "restore:" + source, 8, 300, now)
+                    db.commit()  # Also count failed requests.
+                    db.execute("BEGIN IMMEDIATE")
+                result = dispatch(db, method, route, env.get("HTTP_AUTHORIZATION",""), data, now)
                 body = encode(result)
         except Problem as error:
             status, body = error.status, encode(error.body)
@@ -267,6 +350,8 @@ def backup(path, target):
             clean.execute("PRAGMA secure_delete=ON")
             clean.execute("DELETE FROM codes")
             clean.execute("DELETE FROM devices")
+            clean.execute("DELETE FROM throttle")
+            team.clean_backup(clean)
             clean.commit()
             clean.execute("PRAGMA journal_mode=DELETE")
             clean.execute("VACUUM")
@@ -282,12 +367,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser()
     actions = parser.add_subparsers(dest="action", required=True)
-    enrollment = actions.add_parser("provision")
-    enrollment.add_argument("login")
-    enrollment.add_argument("--shop")
-    enrollment.add_argument("--existing")
-    reset = actions.add_parser("enroll")
-    reset.add_argument("login")
+    actions.add_parser("status")
+    actions.add_parser("revoke").add_argument("login")
     actions.add_parser("init")
     actions.add_parser("backup").add_argument("target", type=Path)
     args = parser.parse_args()
@@ -295,12 +376,15 @@ if __name__ == "__main__":
         backup(DB, args.target)
     elif args.action == "init":
         initialize(DB)
-    elif args.action == "provision":
-        print(json.dumps(provision(DB, args.login, args.shop, args.existing)))
+    elif args.action == "status":
+        with closing(connect(DB)) as db:
+            print(json.dumps({table: db.execute("SELECT count(*) FROM " + table).fetchone()[0]
+                              for table in ("accounts","shops","devices","snapshots","teams")}))
     else:
         with closing(connect(DB)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT id FROM accounts WHERE login=?", (login(args.login),)).fetchone()
             if row is None:
                 raise SystemExit("Unknown login")
-            print(json.dumps(issue(db, row[0], None, int(time.time()))))
+            revoke_all(db, row[0])
+            print("Sessions revoked")

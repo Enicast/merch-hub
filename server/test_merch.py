@@ -10,13 +10,33 @@ from unittest.mock import patch
 import merch
 
 
+def provision(path, name, shop_name=None, existing=None):
+    """Fixture for accounts and shop memberships created before self-registration."""
+    from merch import login, connect, text, Problem, issue, uuid, time
+    name = login(name)
+    if bool(shop_name) == bool(existing):
+        raise Problem(400, "choose_shop")
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        user, shop, now = uuid.uuid4().hex, existing or uuid.uuid4().hex, int(time.time())
+        if db.execute("SELECT 1 FROM accounts WHERE login=?", (name,)).fetchone():
+            raise Problem(409, "login_taken")
+        if existing and not db.execute("SELECT 1 FROM shops WHERE id=?", (shop,)).fetchone():
+            raise Problem(404, "shop_not_found")
+        db.execute("INSERT INTO accounts VALUES(?,?,?)", (user, name, now))
+        if not existing:
+            db.execute("INSERT INTO shops VALUES(?,?)", (shop, text(shop_name)))
+        db.execute("INSERT INTO members VALUES(?,?)", (shop, user))
+        return {"login": name, "shop": shop, **issue(db, user, None, now)}
+
+
 class ApiTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.db = Path(tmp.name) / "shop.db"
         self.app = merch.create_app(self.db)
-        self.first = merch.provision(self.db, "alex", "Значки")
+        self.first = provision(self.db, "alex", "Значки")
         self.shop = self.first["shop"]
         self.path = "/shops/" + self.shop + "/snapshots"
 
@@ -56,7 +76,7 @@ class ApiTest(unittest.TestCase):
         for i in range(5):
             self.signin({"login":"alex", "code":"WRONG"}, 401)
         self.signin(self.first, 401)
-        x = merch.provision(self.db, "ann", "Other")
+        x = provision(self.db, "ann", "Other")
         with patch("merch.time.time", return_value=x["expires"]):
             self.signin(x, 401)
 
@@ -70,8 +90,8 @@ class ApiTest(unittest.TestCase):
 
     def test_isolation_and_shared_access(self):
         token = self.signin(self.first)["token"]
-        other = self.signin(merch.provision(self.db, "bob", "Other"))["token"]
-        peer = self.signin(merch.provision(self.db, "vera", existing=self.shop))["token"]
+        other = self.signin(provision(self.db, "bob", "Other"))["token"]
+        peer = self.signin(provision(self.db, "vera", existing=self.shop))["token"]
         self.request("PUT", self.path, self.snapshot(), token)
         self.request("GET", self.path, token=other, status=404)
         self.request("GET", self.path + "/1", token=other, status=404)
@@ -111,7 +131,7 @@ class ApiTest(unittest.TestCase):
                 self.assertEqual(count, db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0])
         self.app = merch.create_app(copy)
         self.request("GET", "/me", token=token, status=401)
-        other = self.signin(merch.provision(copy, "test", existing=self.shop))["token"]
+        other = self.signin(provision(copy, "test", existing=self.shop))["token"]
         self.assertEqual(22, self.request("GET", self.path, token=other)["revision"])
         self.assertEqual(self.snapshot()["snapshot"], self.request("GET", self.path+"/22", token=other)["snapshot"])
 

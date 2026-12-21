@@ -61,6 +61,11 @@ final class SaleBook {
     static JSONObject record(JSONObject source, String receiptId, String day, long timestamp,
                              String marketId, JSONArray cart, String payment, String seller,
                              boolean replace) throws JSONException {
+        return record(source,receiptId,day,timestamp,marketId,cart,payment,seller,replace,false);
+    }
+
+    static JSONObject record(JSONObject source,String receiptId,String day,long timestamp,String marketId,
+                             JSONArray cart,String payment,String seller,boolean replace,boolean team) throws JSONException {
         if (cart.length()==0) throw new IllegalArgumentException("Выберите товары");
         JSONObject next = new JSONObject(source.toString());
         JSONArray receipts = next.optJSONArray("receipts");
@@ -71,6 +76,8 @@ final class SaleBook {
         JSONObject market = find(next.optJSONArray("markets"),marketId);
         if (!marketId.isEmpty() && !MarketStock.live(market))
             throw new IllegalArgumentException("Для этого маркета продажи недоступны");
+        if (market!=null && market.has("teamId")!=team)
+            throw new IllegalArgumentException("Проверьте режим совместных продаж");
         if (replace) {
             reverse(next,market,original,timestamp);
             day=original.getString("date");
@@ -85,7 +92,7 @@ final class SaleBook {
             JSONObject p = find(next.getJSONArray("products"),id);
             int n = line.getInt("quantity");
             long price = line.getLong("priceKop");
-            if (p==null || n<1 || n>MarketStock.sellable(next,p,marketId) || !seen.add(id))
+            if (p==null || n<1 || (!team && n>MarketStock.sellable(next,p,marketId)) || !seen.add(id))
                 throw new IllegalArgumentException("Проверьте доступные остатки");
             if (price<0) throw new IllegalArgumentException("Проверьте цену");
             total = Math.addExact(total,Math.multiplyExact(price,(long)n));
@@ -100,11 +107,15 @@ final class SaleBook {
                         .put("name",previous.optString("name")).put("photoFile",previous.optString("photoFile"));
             }
             lines.put(paid);
+            int deduct=n;
             if (market!=null) {
                 JSONObject item=find(MarketStock.goods(market),id);
+                MarketStock.ensure(item!=null,"Позиция не входит в маркет");
+                // Count every paid unit. Never consume a different reservation on an offline overlap.
+                if (team) deduct=Math.min(n,MarketStock.remaining(item));
                 item.put("sold",Math.addExact(item.optInt("sold"),n));
             }
-            stock(p,p.optInt("stock")-n);
+            stock(p,p.optInt("stock")-deduct);
         }
         if (market != null) {
             long revenue = Math.addExact(market.optLong("receiptsKop"),total);
@@ -146,7 +157,7 @@ final class SaleBook {
 
     // Only on a private copy. Corrections reverse and replace the old check in one write.
     static void reverse(JSONObject data, JSONObject m, JSONObject receipt, long now) throws JSONException {
-        MarketStock.ensure(MarketStock.live(m) && receipt!=null && !receipt.optBoolean("void")
+        MarketStock.ensure(MarketStock.live(m) && !m.has("teamId") && receipt!=null && !receipt.optBoolean("void")
                 && m.getString("id").equals(receipt.getString("marketId")),"Чек уже возвращён или маркет закрыт");
         JSONArray lines=receipt.getJSONArray("lines");
         for (int i=0;i<lines.length();i++) {
@@ -156,7 +167,8 @@ final class SaleBook {
             JSONObject item=find(MarketStock.goods(m),key);
             JSONObject p=find(data.getJSONArray("products"),key);
             MarketStock.ensure(n>0 && item!=null && p!=null && item.optInt("sold")>=n,"Нельзя вернуть эту позицию");
-            stock(p,Math.addExact(p.getInt("stock"),n));
+            int restore=Math.max(0,n-Math.max(0,item.getInt("sold")-item.getInt("quantity")));
+            stock(p,Math.addExact(p.getInt("stock"),restore));
             item.put("sold",item.getInt("sold")-n);
         }
         long net=Math.subtractExact(m.getLong("receiptsKop"),receipt.getLong("totalKop"));

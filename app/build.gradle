@@ -7,9 +7,10 @@ android {
     defaultConfig {
         applicationId 'ru.merchhub.app'
         minSdk 24
+        testInstrumentationRunner 'ru.merchhub.prototype.OfflineFixture'
         targetSdk 35
-        versionCode 10
-        versionName '0.8.0'
+        versionCode 11
+        versionName '0.9.0'
     }
 
     compileOptions {

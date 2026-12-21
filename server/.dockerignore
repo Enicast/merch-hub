@@ -2,4 +2,6 @@
 !merch.py
 !backup.py
 !test_merch.py
+!team.py
+!test_team.py
 !Dockerfile

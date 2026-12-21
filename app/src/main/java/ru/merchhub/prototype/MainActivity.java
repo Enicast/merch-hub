@@ -52,6 +52,8 @@ public class MainActivity extends Activity {
     private ProductPhotos photos;
     private SaleScreen sale;
     MarketMode market;
+    TeamSync team;
+    TeamScreen shared;
     ArchiveScreen archive;
     ShelvesScreen shelves;
     SupplyScreen supply;
@@ -100,6 +102,7 @@ public class MainActivity extends Activity {
         sale = new SaleScreen(this, bundle);
         archive=new ArchiveScreen(this);
         market = new MarketMode(this,bundle);
+        team = new TeamSync(this);
         shelves = new ShelvesScreen(this,bundle);
         supply = new SupplyScreen(this,bundle);
         if (bundle!=null) {
@@ -128,8 +131,10 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         UpdateChecker.resume(this);
+        team.start();
     }
     @Override protected void onPause() {
+        team.pause();
         UpdateChecker.pause(this);
         super.onPause();
     }
@@ -326,6 +331,10 @@ public class MainActivity extends Activity {
                 marketId,cart,payment,seller,replace));
     }
 
+    boolean mergeSales(String marketId,String room,JSONArray remote,JSONArray local) {
+        return updateStore(() -> TeamSales.merge(data,marketId,room,remote,local));
+    }
+
     private interface Snapshot { JSONObject create() throws JSONException; }
 
     private boolean updateStore(Snapshot snapshot) {
@@ -397,6 +406,7 @@ public class MainActivity extends Activity {
     }
     public void showPage(String key) {
         current = key;
+        shared=null;
         body.removeAllViews();
         navigation.removeAllViews();
         View page;
@@ -406,6 +416,7 @@ public class MainActivity extends Activity {
             case "shelves": page = shelves.create(); break;
             case "supply": page = supply.create(); break;
             case "shelf": page = shelves.detail(selectedShelf); break;
+            case "helper": page=HelperScreen.create(this); break;
             case "session": page = market.create(); break;
             case "markets": page = MarketsScreen.create(this); break;
             case "archive": page=archive.create(); break;
@@ -417,7 +428,7 @@ public class MainActivity extends Activity {
             default: current="home"; page = new TodayScreen(this).home();
         }
         body.addView(page,new LinearLayout.LayoutParams(-1,-1));
-        boolean detail = current.equals("cloud") || current.equals("account") || current.equals("archive") || current.equals("settings") || current.equals("supply") || current.equals("session") || current.equals("product") || current.equals("shelf");
+        boolean detail = current.equals("helper") || current.equals("cloud") || current.equals("account") || current.equals("archive") || current.equals("settings") || current.equals("supply") || current.equals("session") || current.equals("product") || current.equals("shelf");
         if ("home".equals(current) || "settings".equals(current)) body.post(UpdateChecker::proceed);
         navigation.setVisibility(detail ? View.GONE : View.VISIBLE);
         if (detail) return;
@@ -742,6 +753,8 @@ public class MainActivity extends Activity {
         } catch (Exception e) {ui.toast("Не удалось подготовить таблицу");}
     }
     @Override public void onBackPressed() {
+        if (shared!=null && shared.back()) return;
+        if ("helper".equals(current)) {showPage("more");return;}
         if ("cloud".equals(current)) {showPage("account");return;}
         if ("supply".equals(current)) {supply.back();return;}
         if ("session".equals(current)) {market.back();return;}

@@ -1,0 +1,205 @@
+package ru.merchhub.prototype;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.util.AtomicFile;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+/** All journal writes and acknowledgments run on the main thread. Network work never holds the journal. */
+final class TeamSync {
+    private final MainActivity a;
+    private final Handler timer=new Handler(Looper.getMainLooper());
+    private final Set<String> sending=new HashSet<>();
+    private final Map<String,String> errors=new HashMap<>();
+    private final Set<String> muted=new HashSet<>();
+    private boolean running;
+    final CloudSession guest;
+    static final String OFFLINE="Нет связи · продажи сохраняются на телефоне";
+
+    TeamSync(MainActivity a) {this.a=a; guest=new CloudSession(a,true);}
+
+    String helper() {return a.getSharedPreferences("team",0).getString("room","");}
+    boolean setHelper(String room) {return a.getSharedPreferences("team",0).edit().putString("room",room).commit();}
+    void leave() {guest.clear();setHelper("");}
+    String error(String room) {return errors.get(room);}
+    void hide(String room) {muted.add(room);}
+    boolean muted(String room) {return muted.contains(room);}
+    String token(boolean helper) throws Exception {return (helper ? guest : new CloudSession(a)).read();}
+
+    private AtomicFile file(String room) {
+        if (!room.matches("[a-f0-9]{32}")) throw new IllegalArgumentException();
+        return new AtomicFile(new File(a.getNoBackupFilesDir(),"team-"+room+".json"));
+    }
+
+    JSONObject read(String room) {
+        try {
+            JSONObject log=new JSONObject(new String(file(room).readFully(),StandardCharsets.UTF_8));
+            log.getJSONArray("pending");
+            log.getJSONObject("state");
+            return log;
+        } catch (Exception ex) {return null;}
+    }
+
+    boolean write(String room,JSONObject log) {
+        AtomicFile file=file(room);
+        FileOutputStream out=null;
+        try {
+            byte[] data=log.toString().getBytes(StandardCharsets.UTF_8);
+            out=file.startWrite();
+            out.write(data);
+            out.getFD().sync();
+            file.finishWrite(out);
+            return true;
+        } catch (Exception ex) {
+            if (out!=null) file.failWrite(out);
+            return false;
+        }
+    }
+
+    void clear(String room) {file(room).delete();errors.remove(room);muted.remove(room);}
+
+    void init(String room,JSONObject state) throws Exception {
+        if (read(room)!=null) {errors.remove(room); muted.remove(room);return;}
+        if (file(room).getBaseFile().exists() ||
+                !write(room,new JSONObject().put("state",state).put("pending",new JSONArray()))) throw new IOException();
+    }
+
+    boolean sell(String room,String market,JSONObject ticket) {
+        try {
+            JSONObject log=read(room), state=log.getJSONObject("state");
+            if (log.optBoolean("closing") || (market==null && errors.getOrDefault(room,"").startsWith("Доступ закрыт"))) return false;
+            JSONArray queue=log.getJSONArray("pending");
+            if (state.optBoolean("ended")) return false;
+            JSONArray cart=ticket.getJSONArray("cart");
+            for (int i=0;i<cart.length();i++) {
+                JSONObject line=cart.getJSONObject(i);
+                JSONObject item=SaleBook.find(state.getJSONArray("items"),line.getString("id"));
+                if (item==null || item.getLong("priceKop")!=line.getLong("priceKop")
+                        || TeamSales.available(item,queue)<line.getInt("quantity")) return false;
+            }
+            queue.put(ticket);
+            if (!write(room,log)) return false;
+            // A crash between journal and owner ledger is repaired by replay on next sync.
+            try {
+                if (market!=null) a.mergeSales(market,room,new JSONArray(),new JSONArray().put(ticket));
+                refresh(room,market);
+            } catch (RuntimeException e) {failure(room,"Чек записан. Ожидается сверка.");}
+            return true;
+        } catch (Exception ex) {return false;}
+    }
+
+    void start() {running=true;timer.removeCallbacks(tick);timer.post(tick);}
+    void pause() {running=false;timer.removeCallbacks(tick);}
+    private final Runnable tick=new Runnable() {
+        public void run() {
+            if (!running) return;
+            String room=helper();
+            if (!room.isEmpty() && guest.present()) refresh(room,null);
+            JSONArray markets=a.items("markets");
+            for (int i=0;i<markets.length();i++) {
+                JSONObject market=markets.optJSONObject(i);
+                if (market!=null && market.has("teamId") && MarketStock.live(market))
+                    refresh(market.optString("teamId"),market.optString("id"));
+            }
+            timer.postDelayed(this,4500);
+        }
+    };
+
+    void refresh(String room,String market) {
+        if (!running || sending.contains(room)) return;
+        JSONObject log=read(room);
+        if (log==null) {failure(room,"Не удалось открыть журнал. Данные не изменены.");return;}
+        boolean helper=market==null;
+        JSONArray queue=log.optJSONArray("pending");
+        JSONObject m=helper ? null : SaleBook.find(a.items("markets"),market);
+        if (!helper && (m==null || !room.equals(m.optString("teamId")))) return;
+        long cursor=helper ? 0 : m.optLong("teamSeq");
+        String url="/teams/"+room+"/";
+        sending.add(room);
+        new Thread(() -> {
+            JSONArray sent=new JSONArray();
+            try {
+                String token=token(helper);
+                for (int i=0;i<Math.min(30,queue.length());i++) {
+                    JSONObject ticket=queue.getJSONObject(i);
+                    HubApi.call(token,"POST",url+"sale",ticket);
+                    sent.put(ticket);
+                }
+                JSONObject state=HubApi.call(token,"GET",url+"state/"+cursor,null);
+                a.runOnUiThread(() -> apply(room,market,state,sent));
+            } catch (Exception ex) {
+                String reason=describe(ex);
+                a.runOnUiThread(() -> failure(room,reason));
+            }
+        },"market-exchange").start();
+    }
+
+    static String describe(Exception ex) {
+        if (ex instanceof HubApi.Error) {
+            switch (((HubApi.Error)ex).status) {
+                case 401: case 403: case 404: case 410: return "Доступ закрыт. Проверьте вход или запросите новый код.";
+                case 409: return "Проверьте состав команды и чеки";
+                case 429: return "Слишком много запросов. Повторим позже.";
+                case 400: case 413: return "Проверьте товары и данные чека";
+                case 507: return "Сервер заполнен. Обратитесь в поддержку.";
+                default: return OFFLINE;
+            }
+        }
+        return ex instanceof IOException ? OFFLINE : "Проверьте доступ и данные";
+    }
+
+    private void failure(String room,String message) {
+        sending.remove(room);
+        if (a.isDestroyed() || a.isFinishing()) return;
+        if (!message.equals(errors.get(room))) muted.remove(room);
+        errors.put(room,message);
+        if (a.shared!=null && a.shared.room.equals(room)) a.shared.render();
+    }
+
+    private void apply(String room,String market,JSONObject state,JSONArray sent) {
+        sending.remove(room);
+        if (a.isFinishing() || a.isDestroyed()) return;
+        if (market==null && !room.equals(helper())) return;
+        JSONObject log=read(room);
+        if (log==null) return;
+        try {
+            JSONArray pending=TeamSales.remaining(log.getJSONArray("pending"),sent);
+            boolean more=false;
+            if (market!=null) {
+                JSONArray remote=state.getJSONArray("sales");
+                if ((remote.length()>0 || pending.length()>0) && !a.mergeSales(market,room,remote,pending))
+                    throw new IllegalStateException();
+                state.remove("sales");
+                more=SaleBook.find(a.items("markets"),market).optLong("teamSeq")<state.getLong("last");
+            }
+            log.put("pending",pending).put("state",state);
+            if (!write(room,log)) throw new IllegalStateException();
+            errors.remove(room);
+            muted.remove(room);
+            if (market!=null && state.optBoolean("ended") && !more && pending.length()==0) {
+                if (a.editMarket(market,(data,m) -> {
+                    MarketStock.ensure(room.equals(m.optString("teamId")),"Проверьте маркет");
+                    m.remove("teamId");
+                    m.remove("teamSeq");
+                })) {
+                    clear(room);
+                    if (a.shared!=null && a.shared.room.equals(room)) a.market.go("sell");
+                    return;
+                }
+            }
+            if (a.shared!=null && a.shared.room.equals(room)) a.shared.render();
+            if (more || pending.length()>0) timer.post(() -> refresh(room,market));
+        } catch (Exception ex) {failure(room,"Сверьте чеки. Журнал на телефоне сохранён.");}
+    }
+}

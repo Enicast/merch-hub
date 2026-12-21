@@ -141,6 +141,7 @@ final class MarketStock {
                       long tableKop, JSONArray expenses, long now) throws JSONException {
         JSONObject m=require(data,id);
         ensure(live(m),"Маркет уже закрыт или ещё не начат");
+        ensure(!m.has("teamId"),"Завершите совместную работу и получите чеки");
         ensure(MarketDrafts.list(m).length()==0,"Проверьте отложенные чеки");
         ensure(tableKop>=0,"Укажите стоимость стола");
         JSONArray lines=goods(m);
@@ -154,7 +155,7 @@ final class MarketStock {
             Integer actual=counted.get(key);
             ensure(p!=null && seen.add(key) && actual!=null && actual>=0,"Проверьте количество");
             int delta=actual-remaining(line);
-            ensure(delta==0 || !reason.trim().isEmpty(),"Укажите причину расхождений");
+            ensure((delta==0 && line.optInt("sold")<=line.optInt("quantity")) || !reason.trim().isEmpty(),"Укажите причину расхождений");
             adjusted[i]=Math.addExact(p.getInt("stock"),delta);
             ensure(adjusted[i]>=allReserved(data,key,id,null),"Затронут другой резерв");
         }
