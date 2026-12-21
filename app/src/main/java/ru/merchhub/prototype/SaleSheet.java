@@ -57,7 +57,7 @@ abstract class SaleSheet extends StoreUi {
     final String paymentMethod() {return event ? PAYMENTS[method] : "";}
 
     private final LinearLayout content=column(), list=column(), methods=row(), cash=column();
-    private final LinearLayout bills=row();
+    private final ArrayList<Button> bills=new ArrayList<>();
     final Dialog dialog=sheet(content);
     private final ArrayList<SaleControls.Item> items=new ArrayList<>();
     private final Button confirm;
@@ -104,7 +104,7 @@ abstract class SaleSheet extends StoreUi {
 
         // Keep payment in reach with long carts. Short windows and large text need more scroll room.
         android.content.res.Configuration c=a.getResources().getConfiguration();
-        LinearLayout controls=c.screenHeightDp>=650 && c.fontScale<=1.2f ? content : body;
+        LinearLayout controls=c.screenHeightDp>=710 && c.fontScale<=1.2f ? content : body;
         if (event) payment(controls);
         else controls.addView(text("Продажа вне маркета",14,MUTED,false));
         gap(content,12);
@@ -185,14 +185,19 @@ abstract class SaleSheet extends StoreUi {
                 }));
         cash.addView(receivedRow);
         gap(cash,6);
-        for (String value:new String[]{"500","1000","2000","5000"}) {
-            if (bills.getChildCount()>0) gap(bills,6);
-            Button bill=link(value,() -> {received=value;calculate();});
-            bill.setTag(SaleBook.kopecks(value));
-            bill.setContentDescription("Получено "+value+" ₽");
-            bills.addView(bill,weight());
+        for (String[] values:new String[][]{{"50","100","500"},{"1000","2000","5000"}}) {
+            if (!bills.isEmpty()) gap(cash,6);
+            LinearLayout group=row();
+            for (String value:values) {
+                if (group.getChildCount()>0) gap(group,6);
+                Button bill=link(value,() -> {received=value;calculate();});
+                bill.setTag(SaleBook.kopecks(value));
+                bill.setContentDescription("Получено "+value+" ₽");
+                bills.add(bill);
+                group.addView(bill,weight());
+            }
+            cash.addView(group);
         }
-        cash.addView(bills);
         gap(cash,6);
         cash.addView(change);
     }
@@ -284,10 +289,7 @@ abstract class SaleSheet extends StoreUi {
                 long tendered=offer.total+delta;
                 paid.setText(received.isEmpty() ? "Указать полученную сумму" :
                         a.getString(R.string.sale_received,a.money(tendered/100d)));
-                for (int i=0;i<bills.getChildCount();i++) {
-                    View v=bills.getChildAt(i);
-                    if (!(v instanceof Button)) continue;
-                    Button b=(Button)v;
+                for (Button b:bills) {
                     boolean selected=!received.isEmpty() && (Long)b.getTag()==tendered;
                     b.setSelected(selected);
                     b.setTextColor(selected ? ON_ACCENT : BLUE);

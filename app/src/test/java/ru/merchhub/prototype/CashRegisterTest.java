@@ -67,6 +67,9 @@ public class CashRegisterTest {
         assertEquals(0,CashRegister.change(total,"25,10"));
         assertEquals(-1,CashRegister.change(total,"25.09"));
         assertEquals(7490,CashRegister.change(total,"100"));
+        assertEquals(0,CashRegister.change(5000,"50"));
+        assertEquals(-4900,CashRegister.change(9900,"50"));
+        assertEquals(100,CashRegister.change(9900,"100"));
         assertThrows(IllegalArgumentException.class,() -> CashRegister.change(total,"1.003"));
         JSONArray bad=cart();
         bad.getJSONObject(0).put("priceKop",Long.MAX_VALUE);

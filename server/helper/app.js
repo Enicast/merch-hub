@@ -343,7 +343,7 @@ function showCart() {
         ${button("remove",icon("remove"),"circle",line.id,"Убрать · "+item?.name)}</div></section>`).join("");
     const cash=c.method===1?`<div class="cash">
         ${button("cashEdit",(c.cash===null?"Указать полученную сумму":"Получено "+money(c.cash))+icon("edit"),"cashEdit")}
-        <div class="bills">${[500,1000,2000,5000].map(v=>button("bill",v,c.cash===v*100?"selected":"",v)).join("")}</div>
+        <div class="bills">${[50,100,500,1000,2000,5000].map(v=>button("bill",v,c.cash===v*100?"selected":"",v)).join("")}</div>
         <b class="${q.change<0?"low":"saving"}">${q.change===0?"Без сдачи":(q.change>0?"Сдача ":"Не хватает ")+money(Math.abs(q.change))}</b></div>`:"";
     const controls=`<div class="row actions">${button("close",icon("plus")+"Добавить товар","link")}
         ${button("clear","Очистить","link quiet")}</div>

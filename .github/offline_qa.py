@@ -15,9 +15,14 @@ def shell(*args):
 
 
 def screen():
-    time.sleep(0.6)
-    shell("uiautomator","dump","/sdcard/offline.xml")
-    return ET.fromstring(shell("cat","/sdcard/offline.xml"))
+    # A restarting activity can briefly have no accessibility root. Never read a previous dump.
+    for _ in range(4):
+        time.sleep(0.6)
+        result=shell("uiautomator","dump","/sdcard/offline.xml")
+        if b"offline.xml" in result:
+            return ET.fromstring(shell("cat","/sdcard/offline.xml"))
+    shot("form-missing-window")
+    raise AssertionError("Android did not expose a window")
 
 
 def find(page,label):
@@ -284,6 +289,15 @@ shot("form-market-add")
 tap("Добавить на маркет")
 locate("Остатки",False)
 tap("Добавить в продажу · Кот в листьях")
+tap("Наличные")
+tap_exact("Получено 50 ₽")
+assert "".join(locate("Не хватает").get("text").split())=="Нехватает49₽"
+assert locate("Записать продажу").get("enabled")=="false"
+tap_exact("Получено 100 ₽")
+assert "".join(locate("Сдача").get("text").split())=="Сдача1₽"
+assert locate("Записать продажу").get("enabled")=="true"
+shot("form-small-bills")
+tap("Перевод")
 tap_exact("Количество · Кот в листьях · 1")
 locate("Весь остаток")
 shot("form-quantity")
@@ -340,7 +354,16 @@ print("Confirmed owner checkout, stock bounds, change, parked cart, cancellation
 shell("am","force-stop",PACKAGE)
 out=shell("am","instrument","-w","-e","scenario","owner",PACKAGE+".test/ru.merchhub.prototype.OfflineFixture")
 assert b"owner-ready" in out,out
+# The fixture starts the actual activity to exercise preview generation and protected copying.
+# Wait for the instrumentation process to exit before launching the app independently.
+shell("am","force-stop",PACKAGE)
 shell("am","start","-W","-n",PACKAGE+"/ru.merchhub.prototype.MainActivity")
+for _ in range(5):
+    if find(screen(),"Маркеты") is not None:
+        break
+else:
+    shot("form-owner-start")
+    raise AssertionError("Owner register did not start")
 tap_exact("Маркеты")
 tap("Открыть кассу маркета")
 tap("Код маркета")

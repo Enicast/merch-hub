@@ -97,6 +97,12 @@ async function run(){
         await tap("preset");
         await page.click("#numberForm .primary");
         await tap("method","1");
+        await page.locator(".bills button").first().waitFor({state:"visible"});
+        assert.deepEqual(await page.locator(".bills button").allTextContents(),["50","100","500","1000","2000","5000"]);
+        await tap("bill","50");
+        await show("Не хватает 600");
+        await tap("bill","100");
+        await show("Не хватает 550");
         await tap("bill","500");
         await show("Не хватает 150");
         assert.equal(await page.locator("[data-action=pay]").isDisabled(),true);
