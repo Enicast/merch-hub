@@ -58,6 +58,23 @@ class ApiTest(unittest.TestCase):
         return {"base": base, "requestId": key, "snapshot": {"format": 1, "name": "Кот",
                 "store": {"products": [{"id":"p"}], "shelves": [], "markets": []}}}
 
+    def test_offline_helper_is_static_and_scoped(self):
+        for name, mime in merch.HELPER_ASSETS.items():
+            reply=[]
+            env={"REQUEST_METHOD":"GET","PATH_INFO":merch.BASE+"/helper/"+name,"QUERY_STRING":"secret=notreflected"}
+            body=b"".join(self.app(env,lambda status,h:reply.append((status,dict(h)))))
+            status,headers=reply[0]
+            self.assertEqual(status,"200 OK")
+            self.assertTrue(headers["Content-Type"].startswith(mime))
+            self.assertEqual(len(body),int(headers["Content-Length"]))
+            self.assertIn("frame-ancestors 'none'",headers["Content-Security-Policy"])
+            self.assertNotIn("Service-Worker-Allowed",headers)
+            self.assertNotIn(b"notreflected",body)
+            self.assertNotIn(b"__ASSET_VERSION__",body)
+        self.request("GET","/helper/../merch.py",status=404)
+        self.request("GET","/helper/teams",status=404)
+        self.request("GET","/me",status=401)
+
     def test_payment_page_is_public_static_and_restricted(self):
         for route,mime in (("/pay","text/html"),("/pay.js","text/javascript")):
             response=[]

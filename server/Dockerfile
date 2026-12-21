@@ -3,6 +3,7 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN pip install --no-cache-dir gunicorn==27.0.1
 COPY merch.py test_merch.py team.py test_team.py backup.py pay.html pay.js ./
+COPY helper/ ./helper/
 USER 10001:10001
 RUN python -m unittest -q
 CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--umask", "63", "--timeout", "30", "--limit-request-line", "2048", "merch:create_app()"]

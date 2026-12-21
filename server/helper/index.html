@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121816" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Мерч-хаб">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <link rel="icon" href="./icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <title>Касса помощника · Мерч-хаб</title>
+  <script defer src="./qr.js"></script>
+  <script defer src="./desk.js"></script>
+  <script defer src="./store.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <main id="join">
+      <header class="brand"><img src="icon.png" alt="" width="42" height="42">Мерч-хаб</header>
+      <h1>Касса помощника</h1>
+      <p class="intro">Войдите на смену по коду автора. Отдельный аккаунт не нужен.</p>
+      <form id="enter" class="panel" autocomplete="off">
+        <label for="name">Ваше имя</label>
+        <input id="name" required maxlength="32" enterkeyhint="next" placeholder="Например, Саша" autocomplete="off">
+        <label for="code">Код маркета</label>
+        <input id="code" required maxlength="20" spellcheck="false" autocorrect="off" autocapitalize="characters" placeholder="XXXX XXXX XXXX" autocomplete="off" enterkeyhint="go">
+        <p class="hint">12 знаков · действует 5 минут</p>
+        <p role="alert" id="joinError" hidden></p>
+        <button id="submitJoin" class="primary" disabled>Открыть кассу</button>
+      </form>
+      <button id="how" class="install" data-action="how" hidden></button>
+      <p class="foot" id="boot" role="status">Подготовка кассы…</p>
+      <noscript>Для работы кассы включите JavaScript в браузере.</noscript>
+    </main>
+    <div id="desk" hidden>
+      <header class="head">
+        <div class="grow"><h1 id="market"></h1><p id="who"></p></div>
+        <button id="network" data-action="sync"></button>
+      </header>
+      <aside id="alert" hidden></aside>
+      <main id="sales">
+        <div id="tools">
+          <div class="search"><span id="glass"></span><input id="query" type="search" autocomplete="off" placeholder="Найти товар" aria-label="Найти товар"></div>
+          <div id="zones" class="rail"></div>
+        </div>
+        <div id="grid"></div>
+      </main>
+      <main id="chat" hidden>
+        <h2>Чат маркета</h2><div id="messages"></div>
+      </main>
+      <main id="shift" hidden></main>
+      <div id="dock">
+        <div id="receipt"></div>
+        <form id="send" hidden>
+          <input id="message" aria-label="Сообщение" autocomplete="off" maxlength="400" placeholder="Сообщение" required>
+          <button class="primary" aria-label="Отправить" id="sendBtn"></button>
+        </form>
+        <nav aria-label="Разделы"></nav>
+      </div>
+    </div>
+  </div>
+  <dialog id="sheet" aria-label="Касса"></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

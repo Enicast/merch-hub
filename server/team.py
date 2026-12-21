@@ -211,6 +211,8 @@ def join(db, data, now):
     if not team:
         raise m.Problem(401, "invalid_invite")
     room = team["id"]
+    if "room" in data and data["room"] != room:
+        raise m.Problem(409, "different_market")
     if data.get("version")!=2 and db.execute("SELECT 1 FROM booth WHERE room=?",(room,)).fetchone():
         raise m.Problem(426,"update_required")
     if db.execute("SELECT COUNT(*) FROM helpers WHERE room=?", (room,)).fetchone()[0] >= 12:

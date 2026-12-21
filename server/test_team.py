@@ -33,6 +33,19 @@ class TeamTest(unittest.TestCase):
         self.request("POST","/assist",info,status=401)
         return guest
 
+    def test_rejoin_preserves_drafts_and_does_not_consume_another_invite(self):
+        self.request("POST",self.url+"open",self.start,self.owner)
+        code=self.request("POST",self.url+"invite",{},self.owner)["code"]
+        info={"code":code,"version":2,"name":"Кира","room":"b"*32}
+        self.request("POST","/assist",info,status=409)
+        info["room"]=self.room
+        helper=self.request("POST","/assist",info)["token"]
+        for _ in range(2):
+            self.request("POST",self.url+"sale",self.cart,helper)
+        state=self.request("GET",self.url+"state/0",token=self.owner)
+        self.assertEqual(len(state["sales"]),1)
+        self.assertEqual(state["items"][0]["quantity"],0)
+
     def test_self_registration_isolated_and_no_privileges(self):
         self.request("POST","/register",{**self.signup,"login":"alice"},status=409)
         self.request("POST","/register",{**self.signup,"login":"bob","admin":True},status=400)

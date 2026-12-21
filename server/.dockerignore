@@ -7,3 +7,5 @@
 !Dockerfile
 !pay.html
 !pay.js
+!helper/
+!helper/**
