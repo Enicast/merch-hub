@@ -85,7 +85,7 @@ final class SaleBook {
             JSONObject p = find(next.getJSONArray("products"),id);
             int n = line.getInt("quantity");
             long price = line.getLong("priceKop");
-            if (p==null || n<1 || n>MarketStock.sellable(next.optJSONArray("markets"),p,marketId) || !seen.add(id))
+            if (p==null || n<1 || n>MarketStock.sellable(next,p,marketId) || !seen.add(id))
                 throw new IllegalArgumentException("Проверьте доступные остатки");
             if (price<0) throw new IllegalArgumentException("Проверьте цену");
             total = Math.addExact(total,Math.multiplyExact(price,(long)n));

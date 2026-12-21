@@ -27,7 +27,7 @@ public class MarketTest {
     }
 
     private int free(JSONObject data) throws Exception {
-        return MarketStock.free(data.getJSONArray("markets"),product(data),null);
+        return MarketStock.free(data,product(data),null,null);
     }
 
     private JSONObject line(String id,int n,long price) throws Exception {
@@ -78,8 +78,8 @@ public class MarketTest {
         JSONObject paid=record(record(record(data,"",1),"one",4),"two",2);
         assertEquals(0,free(paid));
         assertEquals(3,product(paid).getInt("stock"));
-        assertEquals(2,MarketStock.sellable(paid.getJSONArray("markets"),product(paid),"one"));
-        assertEquals(1,MarketStock.sellable(paid.getJSONArray("markets"),product(paid),"two"));
+        assertEquals(2,MarketStock.sellable(paid,product(paid),"one"));
+        assertEquals(1,MarketStock.sellable(paid,product(paid),"two"));
         MarketStock.close(paid,"one",Collections.singletonMap("a",2),"",0,new JSONArray(),300);
         assertEquals(3,product(paid).getInt("stock"));
         assertEquals(2,free(paid));

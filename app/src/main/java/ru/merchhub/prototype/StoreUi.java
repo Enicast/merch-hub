@@ -155,6 +155,45 @@ class StoreUi {
         parent.addView(line);
         return line;
     }
+    LinearLayout option(LinearLayout parent,String icon,int tint,String name,String value,Runnable open) {
+        if (parent.getChildCount()>0) divider(parent,56);
+        LinearLayout row=row(), badge=column();
+        pad(row,12,10);
+        badge.setBackground(a.shape((tint & 0x00ffffff) | 0x18000000,0,10));
+        badge.setGravity(Gravity.CENTER);
+        badge.addView(glyph(icon,tint),size(22,22));
+        row.addView(badge,size(34,34));
+        gap(row,10);
+        row.addView(text(name,15,INK,true),weight());
+        if (value!=null && !value.isEmpty()) {
+            TextView detail=limit(text(value,14,MUTED,false),2);
+            detail.setMaxWidth(dp(104));
+            row.addView(detail);
+            gap(row,4);
+        }
+        if (open!=null) row.addView(glyph("right",MUTED),size(16,16));
+        tap(row,open);
+        parent.addView(row);
+        return row;
+    }
+
+    EditText labeledField(LinearLayout parent,String label,String initial,boolean numeric) {
+        TextView title=text(label,14,INK,true);
+        title.setPadding(0,dp(10),0,dp(2));
+        parent.addView(title);
+        EditText value=new EditText(a);
+        value.setTextColor(INK);
+        value.setSingleLine(true);
+        value.setContentDescription(label);
+        value.setTextSize(16);
+        if (numeric) value.setInputType(android.text.InputType.TYPE_CLASS_NUMBER |
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        value.setText(initial);
+        value.setSelectAllOnFocus(true);
+        parent.addView(value);
+        return value;
+    }
+
     LinearLayout figures(String[] labels,String[] values) {
         LinearLayout panel=group(), cells=row();
         pad(panel,8,12);

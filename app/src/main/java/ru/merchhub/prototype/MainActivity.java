@@ -36,7 +36,6 @@ import java.io.OutputStream;
 import java.io.InputStream;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Locale;
@@ -54,6 +53,9 @@ public class MainActivity extends Activity {
     private ProductPhotos photos;
     private SaleScreen sale;
     MarketMode market;
+    ShelvesScreen shelves;
+    SupplyScreen supply;
+    private boolean exportExcel;
     private String detailId, detailOrigin = "products";
     private int returnPosition;
     private String selectedShelf;
@@ -96,6 +98,10 @@ public class MainActivity extends Activity {
         catalog = new CatalogScreen(this, bundle);
         sale = new SaleScreen(this, bundle);
         market = new MarketMode(this,bundle);
+        shelves = new ShelvesScreen(this,bundle);
+        supply = new SupplyScreen(this,bundle);
+        if (bundle!=null) exportExcel=bundle.getBoolean("exportExcel");
+        if ("supply".equals(current) && supply.shelf()==null) current="shelves";
         if ("session".equals(current) && market.current()==null) current="markets";
         if (bundle != null) {
             detailId = bundle.getString("detailId");
@@ -147,6 +153,18 @@ public class MainActivity extends Activity {
                 case "edit":
                     line(canvas,4,16,17,3);line(canvas,17,3,21,7);line(canvas,21,7,8,20);
                     line(canvas,8,20,3,21);line(canvas,3,21,4,16);line(canvas,14,6,18,10);break;
+                case "truck":
+                    canvas.drawRect(2,5,14,16,stroke);line(canvas,14,8,19,8);line(canvas,19,8,22,12);
+                    line(canvas,22,12,22,16);line(canvas,22,16,14,16);
+                    canvas.drawCircle(6,18,2,stroke);canvas.drawCircle(18,18,2,stroke);break;
+                case "chart":
+                    line(canvas,5,20,5,13);line(canvas,12,20,12,5);line(canvas,19,20,19,9);break;
+                case "person":
+                    canvas.drawCircle(12,7,4,stroke);
+                    canvas.drawArc(4,13,20,27,180,180,false,stroke);line(canvas,4,20,20,20);break;
+                case "sheet":
+                    canvas.drawRoundRect(3,3,21,21,3,3,stroke);
+                    line(canvas,3,10,21,10);line(canvas,10,3,10,21);break;
                 case "receipt":
                     line(canvas,5,21,5,3);line(canvas,5,3,19,3);line(canvas,19,3,19,21);
                     for(int i=0;i<2;i++){
@@ -260,18 +278,28 @@ public class MainActivity extends Activity {
         return false;
     }
     void refreshCart() { catalog.refreshCart(); }
-    int free(JSONObject p) { return MarketStock.free(items("markets"),p,null); }
+    int free(JSONObject p) { return free(p,null,null); }
+    int free(JSONObject p,String exceptMarket,String exceptSupply) {
+        return MarketStock.free(data,p,exceptMarket,exceptSupply);
+    }
+    int sellable(JSONObject p,String marketId) { return MarketStock.sellable(data,p,marketId); }
+
+    interface StoreChange { void apply(JSONObject data) throws JSONException; }
+
+    boolean editStore(StoreChange change) {
+        return updateStore(() -> {
+            JSONObject next=new JSONObject(data.toString());
+            change.apply(next);
+            return next;
+        });
+    }
 
     interface MarketChange {
         void apply(JSONObject data, JSONObject m) throws JSONException;
     }
 
     boolean editMarket(String id, MarketChange change) {
-        return updateStore(() -> {
-            JSONObject next=new JSONObject(data.toString());
-            change.apply(next,MarketStock.require(next,id));
-            return next;
-        });
+        return editStore(next -> change.apply(next,MarketStock.require(next,id)));
     }
 
     boolean checkout(String receiptId,String marketId,JSONArray cart,String payment,String seller,boolean replace) {
@@ -328,6 +356,7 @@ public class MainActivity extends Activity {
         showPage("product");
     }
     void shelf(JSONObject item) {
+        shelves.section="detail";
         selectedShelf = item.optString("id");
         showPage("shelf");
     }
@@ -352,8 +381,9 @@ public class MainActivity extends Activity {
         switch(key) {
             case "products": page = catalog.create(); break;
             case "product": page = catalog.detail(detailId); break;
-            case "shelves": page = ShelvesScreen.create(this); break;
-            case "shelf": page = ShelvesScreen.detail(this,selectedShelf); break;
+            case "shelves": page = shelves.create(); break;
+            case "supply": page = supply.create(); break;
+            case "shelf": page = shelves.detail(selectedShelf); break;
             case "session": page = market.create(); break;
             case "markets": page = MarketsScreen.create(this); break;
             case "more": page = new TodayScreen(this).more(); break;
@@ -361,7 +391,7 @@ public class MainActivity extends Activity {
             default: current="home"; page = new TodayScreen(this).home();
         }
         body.addView(page,new LinearLayout.LayoutParams(-1,-1));
-        boolean detail = current.equals("session") || current.equals("product") || current.equals("shelf");
+        boolean detail = current.equals("supply") || current.equals("session") || current.equals("product") || current.equals("shelf");
         navigation.setVisibility(detail ? View.GONE : View.VISIBLE);
         if (detail) return;
         String[] keys = {"home","products","shelves","markets","more"};
@@ -565,9 +595,9 @@ public class MainActivity extends Activity {
         dlg.setOnDismissListener(d->{photoResult=null;if(!saved[0]&&!chosenPhoto[0].equals(initialPhoto)){File f=productPhotoFile(chosenPhoto[0]);if(f!=null)f.delete();}});
         dlg.setOnShowListener(v->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(vv->{try{
             String nm=name.getText().toString().trim();if(nm.isEmpty()){name.setError("Введите название");return;}double c=Double.parseDouble(cost.getText().toString().replace(',','.')), pr=Double.parseDouble(price.getText().toString().replace(',','.'));int st=Integer.parseInt(stock.getText().toString());if(!Double.isFinite(c)||!Double.isFinite(pr)||c<0||pr<0||st<0)throw new NumberFormatException();
-            int held=MarketStock.reserved(items("markets"),x.optString("id"),null);
+            int held=MarketStock.allReserved(data,x.optString("id"),null,null);
             if(st<held || (held>0 && "Снято".equals(status.getSelectedItem()))) {
-                stock.setError("В резерве на маркеты "+held+" шт. Сначала измените список маркета");
+                stock.setError("В резерве "+held+" шт. Сначала измените поставку или список маркета");
                 return;
             }
             x.put("name",nm);String sn=shelfName.getText().toString().trim();x.put("shelfName",sn.isEmpty()?nm:sn);draft.assign(x, selected);x.put("cost",c);x.put("price",pr);x.put("stock",st);x.put("status",status.getSelectedItem());x.put("producer",producer.getSelectedItem());if(chosenPhoto[0].isEmpty())x.remove("photoFile");else x.put("photoFile",chosenPhoto[0]);if(existing==null)items("products").put(x);
@@ -578,7 +608,27 @@ public class MainActivity extends Activity {
             onSave.run();
         }catch(Exception err){Toast.makeText(this,"Проверьте цену, себестоимость и остаток",Toast.LENGTH_LONG).show();}}));dlg.show();
     }
-    public void exportCsv(String filename,String csv){pendingExport=csv;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,filename);try{startActivityForResult(intent,EXPORT_REQUEST);}catch(Exception e){pendingExport=null;Toast.makeText(this,"Не удалось открыть сохранение файла",Toast.LENGTH_LONG).show();}}
+    void choosePhoto(Consumer<String> callback) {
+        photoResult=callback;
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        try {startActivityForResult(intent,PHOTO_REQUEST);}
+        catch (Exception e) {photoResult=null;ui.toast("Не удалось открыть выбор фотографии");}
+    }
+
+    void exportSupply(JSONObject shipment,JSONObject shelf,boolean excel) {
+        pendingExport=shipment.optString("id");
+        exportExcel=excel;
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(excel ? SupplyTable.XLSX : "text/csv");
+        String title="Поставка "+shipment.optInt("number")+" — "+shelf.optString("name").replace('/','-');
+        intent.putExtra(Intent.EXTRA_TITLE,title+(excel ? ".xlsx" : ".csv"));
+        try {startActivityForResult(intent,EXPORT_REQUEST);}
+        catch (Exception e) {pendingExport=null;ui.toast("Не удалось открыть сохранение файла");}
+    }
+
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("current",current);
@@ -590,13 +640,50 @@ public class MainActivity extends Activity {
         catalog.save(out);
         sale.save(out);
         market.save(out);
+        shelves.save(out);
+        supply.save(out);
+        out.putBoolean("exportExcel",exportExcel);
     }
-    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){super.onActivityResult(requestCode,resultCode,data);if(requestCode==PHOTO_REQUEST){java.util.function.Consumer<String> callback=photoResult;photoResult=null;if(callback!=null&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){String filename=saveProductPhoto(data.getData());if(filename!=null)callback.accept(filename);}return;}if(requestCode!=EXPORT_REQUEST)return;String csv=pendingExport;pendingExport=null;if(resultCode!=RESULT_OK||data==null||data.getData()==null||csv==null)return;try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new Exception();out.write(csv.getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Файл сохранён",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Не удалось сохранить файл",Toast.LENGTH_LONG).show();}}
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if (requestCode==PHOTO_REQUEST) {
+            Consumer<String> callback=photoResult;
+            photoResult=null;
+            if (callback!=null && resultCode==RESULT_OK && data!=null && data.getData()!=null) {
+                String filename=saveProductPhoto(data.getData());
+                if (filename!=null) callback.accept(filename);
+            }
+            return;
+        }
+        if (requestCode!=EXPORT_REQUEST) return;
+        String id=pendingExport;
+        pendingExport=null;
+        if (resultCode!=RESULT_OK || data==null || data.getData()==null || id==null) return;
+        try {
+            JSONObject shipment=SaleBook.find(items("supplies"),id);
+            if (shipment==null) throw new IllegalArgumentException();
+            JSONObject shelf=ShelfStock.require(this.data,shipment.getString("shelfId"));
+            SupplyTable table=new SupplyTable(shelf,shipment);
+            boolean excel=exportExcel;
+            Uri uri=data.getData();
+            new Thread(() -> {
+                try (OutputStream out=getContentResolver().openOutputStream(uri,"wt")) {
+                    if (out==null) throw new java.io.IOException();
+                    table.write(out,excel);
+                } catch (Exception e) {
+                    runOnUiThread(() -> ui.toast("Не удалось сохранить файл"));
+                    return;
+                }
+                runOnUiThread(() -> ui.toast("Таблица сохранена"));
+            },"supply-export").start();
+        } catch (Exception e) {ui.toast("Не удалось подготовить таблицу");}
+    }
     @Override public void onBackPressed() {
+        if ("supply".equals(current)) {supply.back();return;}
         if ("session".equals(current)) {market.back();return;}
         if ("markets".equals(current) && MarketsScreen.goBack(this)) return;
         if ("product".equals(current)) returnFromProduct();
-        else if ("shelf".equals(current)) showPage("shelves");
+        else if ("shelf".equals(current)) shelves.back();
         else if ("production".equals(current)) showPage("more");
         else if (!"home".equals(current)) showPage("home");
         else super.onBackPressed();

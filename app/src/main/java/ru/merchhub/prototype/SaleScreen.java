@@ -62,7 +62,7 @@ final class SaleScreen extends StoreUi {
     }
 
     int available(JSONObject p) {
-        int n=MarketStock.sellable(a.items("markets"),p,marketId);
+        int n=a.sellable(p,marketId);
         if (!replacing) return n;
         JSONObject original=SaleBook.find(a.items("receipts"),receiptId);
         JSONObject line=original==null ? null : SaleBook.lineFor(original,p.optString("id"));

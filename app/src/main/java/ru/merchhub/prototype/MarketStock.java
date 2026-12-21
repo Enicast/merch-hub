@@ -43,18 +43,23 @@ final class MarketStock {
         return count;
     }
 
-    static int free(JSONArray markets, JSONObject p, String exceptMarketId) {
-        if (p==null) return 0;
-        return Math.max(0,p.optInt("stock")-reserved(markets,p.optString("id"),exceptMarketId));
+    static int allReserved(JSONObject data,String key,String exceptMarketId,String exceptSupplyId) {
+        return Math.addExact(reserved(data.optJSONArray("markets"),key,exceptMarketId),
+                ShelfStock.reserved(data.optJSONArray("supplies"),key,exceptSupplyId));
     }
 
-    static int sellable(JSONArray markets, JSONObject product, String marketId) {
+    static int free(JSONObject data, JSONObject p, String exceptMarketId,String exceptSupplyId) {
+        if (p==null) return 0;
+        return Math.max(0,p.optInt("stock")-allReserved(data,p.optString("id"),exceptMarketId,exceptSupplyId));
+    }
+
+    static int sellable(JSONObject data, JSONObject product, String marketId) {
         if (product==null) return 0;
-        if (marketId==null || marketId.isEmpty()) return SaleBook.available(product) ? free(markets,product,null) : 0;
-        JSONObject market = SaleBook.find(markets,marketId);
+        if (marketId==null || marketId.isEmpty()) return SaleBook.available(product) ? free(data,product,null,null) : 0;
+        JSONObject market = SaleBook.find(data.optJSONArray("markets"),marketId);
         if (!live(market)) return 0;
         int left = remaining(SaleBook.find(goods(market),product.optString("id")));
-        return Math.min(left,free(markets,product,marketId));
+        return Math.min(left,free(data,product,marketId,null));
     }
 
     static JSONObject require(JSONObject data, String id) {
@@ -77,7 +82,7 @@ final class MarketStock {
             int n=e.getValue();
             JSONObject p=SaleBook.find(data.getJSONArray("products"),e.getKey());
             ensure(n>0 && p!=null && !"Снято".equals(p.optString("status")),"Проверьте состав списка");
-            int free=free(data.getJSONArray("markets"),p,id);
+            int free=free(data,p,id,null);
             ensure(!reserve || n<=free,p.optString("name")+": доступно "+free+" шт.");
             JSONObject previous=SaleBook.find(goods(m),e.getKey());
             boolean packed=reserve && held(m) && previous!=null && previous.optInt("quantity")==n
@@ -126,7 +131,7 @@ final class MarketStock {
             JSONObject p=SaleBook.find(data.getJSONArray("products"),line.getString("id"));
             ensure(line.optBoolean("packed"),"Отметьте все упакованные товары");
             ensure(p!=null && line.getInt("quantity")>0 &&
-                    free(data.getJSONArray("markets"),p,id)>=line.getInt("quantity"),"Не хватает товара для маркета");
+                    free(data,p,id,null)>=line.getInt("quantity"),"Не хватает товара для маркета");
         }
         long end=endTime(now,m.optInt("opens",600),m.optInt("closes",1140));
         m.put("marketState",LIVE).put("startedAt",now).put("endsAt",end);
@@ -150,7 +155,7 @@ final class MarketStock {
             int delta=actual-remaining(line);
             ensure(delta==0 || !reason.trim().isEmpty(),"Укажите причину расхождений");
             adjusted[i]=Math.addExact(p.getInt("stock"),delta);
-            ensure(adjusted[i]>=reserved(data.getJSONArray("markets"),key,id),"Затронут резерв другого маркета");
+            ensure(adjusted[i]>=allReserved(data,key,id,null),"Затронут другой резерв");
         }
         MarketReport report=MarketReport.read(m,data.optJSONArray("receipts"),tableKop,expenses);
         ensure(report.revenue==m.optLong("receiptsKop") && report.checks.size()==m.optInt("receiptCount"),
