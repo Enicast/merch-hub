@@ -1,0 +1,10 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/launcher_green" />
+    <!-- Leave 18 units for the launcher mask on each side of the 108-unit layer. -->
+    <foreground>
+        <inset android:drawable="@drawable/ic_merch" android:inset="16.666667%" />
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/ic_merch_mono" android:inset="16.666667%" />
+    </monochrome>
+</adaptive-icon>

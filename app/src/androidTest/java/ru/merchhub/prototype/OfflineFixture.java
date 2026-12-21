@@ -22,6 +22,7 @@ public final class OfflineFixture extends Instrumentation {
         try {
             Context c=getTargetContext();
             if (!"ru.merchhub.app.debug".equals(c.getPackageName())) throw new IllegalStateException();
+            LauncherIconCheck.verify(c);
             String room=TeamSales.id();
             JSONObject product=new JSONObject().put("name","Значок").put("id","p").put("priceKop",25000).put("quantity",3);
             JSONObject state=new JSONObject().put("name","Тест без сети").put("items",new JSONArray().put(product));

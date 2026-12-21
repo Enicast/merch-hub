@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <!-- Themed launchers use just alpha. Cut out the leaves to keep them visible. -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M12,16h24l2,23h-28z M22,30 Q21,21 32,21 Q31,30 22,30z M22,32 Q15,32 15,25 Q21,25 22,32z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:pathData="M17,16 C17,4 31,4 31,16" android:fillColor="#00000000" />
+</vector>
