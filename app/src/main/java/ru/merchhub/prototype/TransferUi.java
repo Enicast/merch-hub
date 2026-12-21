@@ -184,9 +184,18 @@ final class TransferUi extends StoreUi {
     }
 
     MerchDialog collect(Transfer recipient,long kop,Runnable received,Runnable closed) {
+        return collect(recipient,kop,0,received,closed);
+    }
+
+    MerchDialog collect(Transfer recipient,long kop,long cashKop,Runnable received,Runnable closed) {
         LinearLayout form=column();
         form.setGravity(Gravity.CENTER_HORIZONTAL);
         pad(form,16,6);
+        if (cashKop>0) {
+            form.addView(text(a.getString(R.string.sale_parts,a.money(cashKop/100d),
+                    "Перевод",a.money(kop/100d)),15,INK,true));
+            gap(form,8);
+        }
         form.addView(text("Сначала проверьте поступление в своём банке",15,ORANGE,true));
         gap(form,10);
         if (recipient!=null && kop>0) {

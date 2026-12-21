@@ -27,10 +27,13 @@ abstract class SaleSheet extends StoreUi {
     private int method;
     private boolean collecting;
 
-    SaleSheet(MainActivity a,JSONArray lines,Mode mode,int method,String cashier,Transfer recipient) {
+    SaleSheet(MainActivity a,JSONArray lines,Mode mode,int method,CashRegister.Tender tender,String cashier,Transfer recipient) {
         super(a);
         this.lines=lines;
         this.method=CashRegister.restored(method,recipient!=null,mode==Mode.CORRECTION);
+        amounts=tender;
+        if (this.method!=1) amounts.clear();
+        if (amounts.rest==3 && recipient==null && mode!=Mode.CORRECTION) amounts.rest=2;
         this.cashier=cashier;
         this.recipient=recipient;
         event=mode!=Mode.DIRECT;
@@ -54,7 +57,7 @@ abstract class SaleSheet extends StoreUi {
     boolean ready() {return true;}
     boolean canTransfer() {return true;}
     void addProduct() {}
-    final String paymentMethod() {return event ? PAYMENTS[method] : "";}
+    final String paymentMethod() {return event ? PAYMENTS[amounts.rest==0 ? method : amounts.rest] : "";}
 
     private final LinearLayout content=column(), list=column(), methods=row(), cash=column();
     private final ArrayList<Button> bills=new ArrayList<>();
@@ -66,7 +69,10 @@ abstract class SaleSheet extends StoreUi {
     private final TextView author=text("",14,BLUE,true), paid=text("",15,INK,true);
     private final TextView problem=text("",14,ORANGE,true);
     private final Button park=link("Отложить",() -> {if (current() && dialog.isShowing()) park();});
-    private String received="";
+    private final CashRegister.Tender amounts;
+    private final LinearLayout balance=row();
+    private final Button manual=link("Остаток переводом",() -> split(2));
+    private final Button code=link("QR",() -> split(3));
 
     void show() {
         pad(content,ui.compact ? 12 : 16,14);
@@ -176,11 +182,11 @@ abstract class SaleSheet extends StoreUi {
         receivedRow.addView(paid,weight());
         gap(receivedRow,6);
         receivedRow.addView(glyph("edit",BLUE),size(17,17));
-        tap(receivedRow,() -> ui.edit("Наличные","Получено от покупателя, ₽",received,
+        tap(receivedRow,() -> ui.edit("Наличные","Получено от покупателя, ₽",amounts.received,
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL,
                 "Без сдачи","",value -> {
                     if (!value.isEmpty()) SaleBook.kopecks(value);
-                    received=value;
+                    amounts.received=value;
                     calculate();
                 }));
         cash.addView(receivedRow);
@@ -190,7 +196,7 @@ abstract class SaleSheet extends StoreUi {
             LinearLayout group=row();
             for (String value:values) {
                 if (group.getChildCount()>0) gap(group,6);
-                Button bill=link(value,() -> {received=value;calculate();});
+                Button bill=link(value,() -> {amounts.received=value;calculate();});
                 bill.setTag(SaleBook.kopecks(value));
                 bill.setContentDescription("Получено "+value+" ₽");
                 bills.add(bill);
@@ -200,18 +206,49 @@ abstract class SaleSheet extends StoreUi {
         }
         gap(cash,6);
         cash.addView(change);
+        balance.addView(manual,weight());
+        gap(balance,6);
+        code.setContentDescription("QR на остаток");
+        balance.addView(code,size(62,FIT));
+        cash.addView(balance);
+    }
+
+    private void split(int mode) {
+        if (collecting || !current() || mode==3 && recipient==null) return;
+        amounts.rest=amounts.rest==mode ? 0 : mode;
+        calculate();
+        if (amounts.rest!=0 && !replacing && confirm.isEnabled()) confirm.performClick();
+    }
+
+    private void showBalance(long totalKop,long tendered,long delta) {
+        boolean partial=delta<0 && tendered>0;
+        if (!partial) amounts.rest=0;
+        balance.setVisibility(partial ? View.VISIBLE : View.GONE);
+        code.setVisibility(recipient==null ? View.GONE : View.VISIBLE);
+        manual.setSelected(amounts.rest==2);
+        code.setSelected(amounts.rest==3);
+        manual.setText(amounts.rest==2 ? "Только наличные" : "Остаток переводом");
+        code.setBackground(a.shape(amounts.rest==3 ? BLUE : TINT,0,14));
+        code.setTextColor(amounts.rest==3 ? ON_ACCENT : BLUE);
+        change.setTextColor(delta<0 && amounts.rest==0 ? ORANGE : OK);
+        if (amounts.rest!=0) {
+            change.setText(a.getString(R.string.sale_parts,a.money(tendered/100d),
+                    TransferUi.label(paymentMethod()),a.money(-delta/100d)));
+        } else change.setText(delta==0 ? "Без сдачи" : delta>0 ?
+                a.getString(R.string.sale_change,a.money(delta/100d)) :
+                a.getString(R.string.sale_shortfall,a.money(-delta/100d),a.money(totalKop/100d)));
     }
 
     private boolean isTransfer() {
-        return event && !replacing && CashRegister.bank(PAYMENTS[method]);
+        return event && !replacing && CashRegister.bank(paymentMethod());
     }
 
     final void updateRecipient(Transfer next) {
         if (Transfer.same(recipient,next)) return;
         recipient=next;
-        if (method==3) {
+        if (method==3 || amounts.rest==3) {
             if (transferDialog!=null && transferDialog.isShowing()) transferDialog.dismiss();
-            method=2;
+            if (method==3) method=2; else amounts.rest=2;
             paymentChanged(method,cashier);
             toast("Автор изменил настройки QR. Проверьте способ оплаты");
         }
@@ -220,10 +257,15 @@ abstract class SaleSheet extends StoreUi {
     }
 
     private void select(int chosen) {
+        if (chosen==1 && method==1 && amounts.rest!=0) {
+            amounts.rest=0;
+            calculate();
+            return;
+        }
         if (method!=chosen) {
             method=chosen;
             paymentChanged(method,cashier);
-            received="";
+            amounts.clear();
             ui.methods(methods,recipient!=null,method,this::select);
             calculate();
             if (cash.getVisibility()==View.VISIBLE) cash.post(() ->
@@ -267,8 +309,6 @@ abstract class SaleSheet extends StoreUi {
             units+=item.line.optInt("quantity");
         }
         count.setText(a.getString(R.string.sale_units,units));
-        if (!replacing) confirm.setText(isTransfer() ?
-                (method==3 ? "Показать QR" : "Подтвердить перевод") : "Записать продажу");
         boolean isCash=event && CashRegister.CASH.equals(PAYMENTS[method]);
         cash.setVisibility(isCash ? View.VISIBLE : View.GONE);
         saving.setVisibility(View.GONE);
@@ -284,24 +324,24 @@ abstract class SaleSheet extends StoreUi {
                 saving.setText(a.getString(R.string.sale_total_discount,a.money(offer.saving/100d)));
                 saving.setVisibility(View.VISIBLE);
             }
-            long delta=isCash ? CashRegister.change(offer.total,received) : 0;
+            long delta=isCash ? CashRegister.change(offer.total,amounts.received) : 0;
             if (isCash) {
                 long tendered=offer.total+delta;
-                paid.setText(received.isEmpty() ? "Указать полученную сумму" :
+                paid.setText(amounts.received.isEmpty() ? "Указать полученную сумму" :
                         a.getString(R.string.sale_received,a.money(tendered/100d)));
                 for (Button b:bills) {
-                    boolean selected=!received.isEmpty() && (Long)b.getTag()==tendered;
+                    boolean selected=!amounts.received.isEmpty() && (Long)b.getTag()==tendered;
                     b.setSelected(selected);
                     b.setTextColor(selected ? ON_ACCENT : BLUE);
                     b.setBackground(a.shape(selected ? BLUE : TINT,0,13));
                 }
-                change.setTextColor(delta<0 ? ORANGE : OK);
-                change.setText(delta==0 ? "Без сдачи" :
-                        a.getString(delta>0 ? R.string.sale_change : R.string.sale_shortfall,a.money(Math.abs(delta)/100d)));
+                showBalance(offer.total,tendered,delta);
             }
             boolean open=ready();
             canPark=!items.isEmpty() && open && !collecting;
-            canPay=canPark && valid && delta>=0;
+            canPay=canPark && valid;
+            if (!replacing) confirm.setText(isTransfer() ?
+                    (CashRegister.QR.equals(paymentMethod()) ? "Показать QR" : "Подтвердить перевод") : "Записать продажу");
             if (!open) {
                 problem.setText("Продажи недоступны. Проверьте смену");
                 problem.setVisibility(View.VISIBLE);
@@ -348,10 +388,14 @@ abstract class SaleSheet extends StoreUi {
             }
             String snapshot=lines.toString();
             collecting=true;
-            transferDialog=new TransferUi(a).collect(method==3 ? recipient : null,offer.total,() -> {
+            long cashKop=amounts.part();
+            String methodSnapshot=paymentMethod();
+            transferDialog=new TransferUi(a).collect(CashRegister.QR.equals(methodSnapshot) ? recipient : null,
+                    offer.total-cashKop,cashKop,() -> {
                 if (!current() || !dialog.isShowing()) return;
                 try {
-                    if (snapshot.equals(lines.toString()) && offer.total==MarketOffers.quote(lines,market()).total) {
+                    if (snapshot.equals(lines.toString()) && offer.total==MarketOffers.quote(lines,market()).total
+                            && cashKop==amounts.part() && methodSnapshot.equals(paymentMethod())) {
                         finish(offer);
                         return;
                     }

@@ -182,6 +182,21 @@ class TeamTest(unittest.TestCase):
         self.request("POST",self.url+"end",{},self.owner)
         self.assertNotIn("transfer",self.request("GET",self.url+"state/0",token=self.owner))
 
+    def test_split_is_one_discounted_ticket_and_retries_cannot_change_cash(self):
+        guest=self.modern()
+        mixed={**self.cart,"payment":"QR","saving":4997,"cashKop":10000}
+        mixed["cart"][0]["quantity"]=3
+        for bad in (-1,True,25000,29996):
+            self.request("POST",self.url+"sale",{**mixed,"cashKop":bad},guest,400)
+        self.request("POST",self.url+"sale",{**mixed,"payment":"Наличные"},guest,400)
+        for _ in range(2):
+            self.request("POST",self.url+"sale",mixed,guest)
+        self.request("POST",self.url+"sale",{**mixed,"cashKop":1},guest,409)
+        result=self.request("GET",self.url+"state/0",token=self.owner)
+        self.assertEqual(1,result["last"])
+        self.assertEqual(10000,result["sales"][0]["cashKop"])
+        self.assertEqual(3,result["items"][0]["quantity"])
+
     def test_owner_toggles_qr_without_losing_offline_payments(self):
         guest=self.modern()
         url=self.url+"recipient"

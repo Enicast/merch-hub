@@ -66,6 +66,11 @@ final class SaleBook {
 
     static JSONObject record(JSONObject source,String receiptId,String day,long timestamp,String marketId,
                              JSONArray cart,String payment,String seller,boolean replace,boolean team) throws JSONException {
+        return record(source,receiptId,day,timestamp,marketId,cart,payment,seller,replace,team,0);
+    }
+
+    static JSONObject record(JSONObject source,String receiptId,String day,long timestamp,String marketId,
+                             JSONArray cart,String payment,String seller,boolean replace,boolean team,long cashKop) throws JSONException {
         if (cart.length()==0) throw new IllegalArgumentException("Выберите товары");
         JSONObject next = new JSONObject(source.toString());
         JSONArray receipts = next.optJSONArray("receipts");
@@ -128,7 +133,9 @@ final class SaleBook {
             market.put("receiptsKop",revenue).put("revenue",revenue/100.0)
                     .put("receiptCount",market.optInt("receiptCount")+1);
         }
+        CashRegister.validatePart(payment,cashKop,total);
         JSONObject receipt=original==null ? new JSONObject() : original;
+        if (cashKop>0) receipt.put("cashKop",cashKop); else receipt.remove("cashKop");
         receipt.put("id",receiptId).put("date",day).put("time",timestamp)
                 .put("payment",payment).put("seller",seller.trim()).put("marketId",marketId)
                 .put("lines",lines).put("totalKop",total).put("discountKop",quote.saving);
@@ -181,7 +188,8 @@ final class SaleBook {
         JSONArray versions=receipt.optJSONArray("versions");
         if (versions==null) receipt.put("versions",versions=new JSONArray());
         versions.put(new JSONObject().put("at",now).put("lines",lines).put("totalKop",receipt.getLong("totalKop"))
-                .put("payment",receipt.optString("payment")).put("seller",receipt.optString("seller")));
+                .put("payment",receipt.optString("payment")).put("cashKop",receipt.optLong("cashKop"))
+                .put("seller",receipt.optString("seller")));
         receipt.put("void",true);
     }
 

@@ -85,27 +85,35 @@ const Desk = (() => {
         requireValue(pos!==-1,"Чек уже открыт");
         data.cart=data.drafts.splice(pos,1)[0];
     }
-    function prepare(data) {
+    function prepare(data,rest=0) {
         requireValue(data && !data.blocked && !data.state.ended,"Смена недоступна");
         const offer=quote(data);
         requireValue(offer.valid, "Проверьте остатки и количество");
-        requireValue(offer.change>=0, "Недостаточно наличных");
+        const cashKop=rest ? data.cart.cash : 0;
+        if (rest) requireValue(method(data)===1 && (rest===2 || (rest===3 && data.state.transfer)) &&
+            Number.isSafeInteger(cashKop) && cashKop>0 && cashKop<offer.due, "Проверьте части оплаты");
+        const selected=rest||method(data);
         return {snapshot:JSON.stringify(data.cart), due:offer.due, saving:offer.saving,
-            recipient:method(data)===3 ? JSON.stringify(data.state.transfer) : null};
+            cashKop, selected, balance:offer.due-cashKop,
+            recipient:selected===3 ? JSON.stringify(data.state.transfer) : null};
     }
     function record(data, confirmed) {
         const {cart:check}=data;
-        const selected=method(data), transfer=selected!==1;
+        const partial=confirmed?.cashKop>0;
+        const selected=partial ? confirmed.selected : method(data), transfer=selected!==1;
+        if (partial) requireValue(method(data)===1 && (selected===2 || selected===3) &&
+            confirmed.cashKop===check.cash && confirmed.balance===confirmed.due-check.cash && confirmed.balance>0,
+            "Проверьте части оплаты");
         requireValue(!data.blocked && !data.state.ended, "Смена недоступна");
         // Stock may have changed on another phone while the customer was paying.
         // A confirmed transfer keeps the exact previously checked lines and price.
-        if (transfer) requireValue(confirmed && confirmed.snapshot===JSON.stringify(check) &&
+        if (transfer) requireValue(confirmed && selected===confirmed.selected && confirmed.snapshot===JSON.stringify(check) &&
             confirmed.recipient===(selected===3 ? JSON.stringify(data.state.transfer) : null) &&
             quote(data).due===confirmed.due, "Проверьте перевод заново");
         const offer=transfer ? confirmed : prepare(data);
         requireValue(!data.pending.some(x => x.request===check.id), "Чек уже записан");
         data.pending.push({request:check.id, time:Date.now(), payment:methods[selected],
-            cart:check.lines, saving:offer.saving});
+            cart:check.lines, saving:offer.saving, ...(partial ? {cashKop:confirmed.cashKop} : {})});
         data.cart=cart();
     }
     function apply(data,state,ack) {

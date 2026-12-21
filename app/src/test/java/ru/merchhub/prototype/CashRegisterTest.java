@@ -60,6 +60,34 @@ public class CashRegisterTest {
         assertEquals(0,totals.other);
     }
 
+    @Test public void splitIsOneReceiptAndReconcilesOnlyItsCashPart() throws Exception {
+        JSONObject data=SaleBook.record(start(),"mixed","2026-10-12",200L,"m",cart(),CashRegister.TRANSFER,"",false,false,1000);
+        CashRegister totals=register(data);
+        assertEquals(1000,totals.cash);
+        assertEquals(1510,totals.transfer);
+        assertEquals(1500,totals.expected(500));
+        assertEquals(2510,totals.hours.values().iterator().next().amount);
+        assertEquals(1,totals.hours.values().iterator().next().receipts);
+        assertEquals(6,data.getJSONArray("products").getJSONObject(0).getInt("stock"));
+        assertEquals(1,data.getJSONArray("receipts").length());
+        data=SaleBook.record(data,"mixed","2026-10-12",300L,"m",cart(),CashRegister.QR,"",true,false,2000);
+        assertEquals(2000,register(data).cash);
+        assertEquals(510,register(data).qr);
+        data=pay(data,"mixed",CashRegister.CASH,400L,true);
+        assertEquals(2510,register(data).cash);
+        assertEquals(0,register(data).qr);
+        JSONObject check=data.getJSONArray("receipts").getJSONObject(0);
+        assertFalse(check.has("cashKop"));
+        assertEquals(2000,check.getJSONArray("versions").getJSONObject(1).getLong("cashKop"));
+        SaleBook.reverse(data,MarketStock.require(data,"m"),check,500L);
+        assertEquals(0,register(data).cash);
+        assertEquals(8,data.getJSONArray("products").getJSONObject(0).getInt("stock"));
+        for (long invalid:new long[]{-1,2510,3000}) {
+            assertThrows(IllegalArgumentException.class,() -> SaleBook.record(start(),"mix","2026-10-12",
+                    500L,"m",cart(),CashRegister.QR,"",false,false,invalid));
+        }
+    }
+
     @Test public void money() throws Exception {
         long total=CashRegister.total(cart());
         assertEquals(2510,total);

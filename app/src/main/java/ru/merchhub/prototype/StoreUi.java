@@ -46,6 +46,14 @@ class StoreUi {
     void gap(LinearLayout parent, int n) { parent.addView(new View(a), size(n, n)); }
     void toast(String message) { Toast.makeText(a, message, Toast.LENGTH_SHORT).show(); }
     LinearLayout column() { return a.column(); }
+    void splitDetails(LinearLayout panel,org.json.JSONObject receipt) {
+        long cash=receipt.optLong("cashKop");
+        if (cash<=0) return;
+        metric(panel,"Наличные",a.money(cash/100d),INK);
+        metric(panel,TransferUi.label(receipt.optString("payment")),
+                a.money((receipt.optLong("totalKop")-cash)/100d),INK);
+    }
+
     void copyText(String label,String value,boolean sensitive) {
         if (value.isEmpty()) return;
         android.content.ClipData clip=android.content.ClipData.newPlainText(label,value);

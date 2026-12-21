@@ -630,7 +630,10 @@ final class MarketMode extends StoreUi {
         String time=new SimpleDateFormat("HH:mm",Locale.ROOT).format(new Date(check.optLong("time")));
         String who=check.optString("seller");
         String changed=check.has("versions") ? " · исправлен" : "";
-        metric(panel,time+" · "+TransferUi.label(check.optString("payment"))+changed,a.money(check.optLong("totalKop")/100d),BLUE);
+        String payment=TransferUi.label(check.optString("payment"));
+        if (check.optLong("cashKop")>0) payment="Наличные + "+payment;
+        metric(panel,time+" · "+payment+changed,a.money(check.optLong("totalKop")/100d),BLUE);
+        splitDetails(panel,check);
         if (!who.isEmpty()) metric(panel,"Продавец",who,INK);
         JSONArray lines=check.optJSONArray("lines");
         for (int j=0;j<lines.length();j++) {

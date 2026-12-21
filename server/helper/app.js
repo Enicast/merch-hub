@@ -344,16 +344,20 @@ function showCart() {
     const cash=c.method===1?`<div class="cash">
         ${button("cashEdit",(c.cash===null?"Указать полученную сумму":"Получено "+money(c.cash))+icon("edit"),"cashEdit")}
         <div class="bills">${[50,100,500,1000,2000,5000].map(v=>button("bill",v,c.cash===v*100?"selected":"",v)).join("")}</div>
-        <b class="${q.change<0?"low":"saving"}">${q.change===0?"Без сдачи":(q.change>0?"Сдача ":"Не хватает ")+money(Math.abs(q.change))}</b></div>`:"";
+        ${q.change<0 && c.cash>0?`<div class="row actions">
+            ${button("split","Остаток переводом","link","2")}
+            ${d.state.transfer?button("split","QR на остаток","link","3"):""}</div>`:""}
+        ${q.change>=0?`<b class="saving">${q.change===0?"Без сдачи":"Сдача "+money(q.change)}</b>`:""}</div>`:"";
     const controls=`<div class="row actions">${button("close",icon("plus")+"Добавить товар","link")}
         ${button("clear","Очистить","link quiet")}</div>
         <div class="row"><h3>Оплата</h3><span class="operator">${icon("user")}${h(d.name)}</span></div>
         <div class="methods">${payment.map(i=>button("method",icon(["","cash","transfer","qr"][i])+labels[i],selected===i?"selected":"",i)).join("")}</div>${cash}`;
     const pay=selected===3?"Показать QR":selected===2?"Подтвердить перевод":"Записать продажу";
     const foot=`${q.saving?'<b class="saving">Скидка по акции −'+money(q.saving)+'</b>':""}
-        ${!q.valid?'<b class="low">Проверьте остатки и количество</b>':""}
+        ${!q.valid?'<b class="low">Проверьте остатки и количество</b>':q.change<0?
+            '<b class="low">Не хватает '+money(-q.change)+' · в выручку '+money(q.due)+'</b>':""}
         <div class="row total"><strong>Итого</strong><span class="grow">${q.count} шт.</span><b>${money(q.due)}</b></div>
-        ${button("pay",pay,"primary","","",!q.valid || q.change<0 || cartBusy)}`;
+        ${button("pay",pay,"primary","","",!q.valid || cartBusy)}`;
     modal("Новая продажа",rows+controls,foot,button("park","Отложить","pill"));
 }
 
@@ -392,20 +396,22 @@ function amountEditor(key) {
         } catch (e) {say(message(e));}
     };
 }
-function showTransfer() {
-    const d=data(), recipient=Desk.method(d)===3 ? d.state.transfer : null;
-    transfer=Desk.prepare(d);
+function showTransfer(rest=0) {
+    const d=data();
+    transfer=Desk.prepare(d,rest);
+    const recipient=transfer.selected===3 ? d.state.transfer : null;
     view="transfer";
-    modal("Перевод",`<div class="transfer"><h1>${money(transfer.due)}</h1>
+    modal("Перевод",`<div class="transfer"><h1>${money(transfer.balance)}</h1>
+        ${transfer.cashKop?`<b>Наличные ${money(transfer.cashKop)} · всего ${money(transfer.due)}</b>`:""}
         ${recipient ? `<canvas id="qr" hidden aria-label="QR для перевода автору"></canvas>
         <b>${h(recipient.bank)} · ${h(recipient.name)}</b><p>${h(recipient.phone.replace(/^7(...)(...)(..)(..)$/, "+7 $1 $2 $3 $4"))}</p>`:
         "<p>Перевод по реквизитам автора</p>"}
         <p>Попросите автора проверить поступление денег.</p></div>`,
         highlight("received","Деньги получены"),"","cart");
-    if (recipient && transfer.due) {
+    if (recipient && transfer.balance) {
         try {
             const code=qrcode(0,"M");
-            code.addData(Desk.payLink(Ledger.base,recipient,transfer.due),"Byte");
+            code.addData(Desk.payLink(Ledger.base,recipient,transfer.balance),"Byte");
             code.make();
             const n=code.getModuleCount(), canvas=$("qr"), ctx=canvas.getContext("2d");
             canvas.width=canvas.height=(n+8)*6;
@@ -490,7 +496,7 @@ function queue() {
     modal("К отправке",d.pending.map(t=>{
         const q=t.cart?Desk.quote(d,{lines:t.cart}):null;
         const rows=q?q.rows.map(r=>h(r.item?.name)+" × "+r.line.quantity).join(", "):"Спросили товар";
-        return `<article class="line"><strong>${clock(t.time)} · ${q?money(q.due)+" · "+h(t.payment==="СБП"?"Перевод":t.payment):"Спрос"}</strong>
+        return `<article class="line"><strong>${clock(t.time)} · ${q?money(q.due)+" · "+(t.cashKop?"Наличные "+money(t.cashKop)+" + ":"")+h(t.payment==="СБП"?"Перевод":t.payment)+(t.cashKop?" "+money(q.due-t.cashKop):""):"Спрос"}</strong>
             <small>${rows}</small></article>`;
     }).join("")||"<p>Все чеки отправлены</p>",highlight("close","Готово"));
 }
@@ -554,6 +560,7 @@ async function action(key,value) {
             if (value==="3" && data().state.transfer && Desk.quote(data()).valid) showTransfer();
             if (value==="1") sheet.querySelector(".cash")?.scrollIntoView({block:"nearest"});
             return;
+        case "split": return showTransfer(Number(value));
         case "pay":
             if (Desk.method(d)!==1) return showTransfer();
             return complete();

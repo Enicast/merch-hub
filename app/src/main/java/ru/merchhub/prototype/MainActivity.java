@@ -374,9 +374,9 @@ public class MainActivity extends Activity {
         return editStore(next -> change.apply(next,MarketStock.require(next,id)));
     }
 
-    boolean checkout(String receiptId,String marketId,JSONArray cart,String payment,String seller,boolean replace) {
+    boolean checkout(String receiptId,String marketId,JSONArray cart,String payment,String seller,boolean replace,long cashKop) {
         return updateStore(() -> SaleBook.record(data,receiptId,dateAfter(0),System.currentTimeMillis(),
-                marketId,cart,payment,seller,replace));
+                marketId,cart,payment,seller,replace,false,cashKop));
     }
 
     boolean mergeSales(String marketId,String room,JSONArray remote,JSONArray local) {

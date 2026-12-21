@@ -19,6 +19,7 @@ final class SaleScreen extends StoreUi {
     private final String marketId;
     private String seller;
     private int paymentIndex=2;
+    private final CashRegister.Tender tender=new CashRegister.Tender();
     private boolean replacing;
     private String receiptId = UUID.randomUUID().toString();
 
@@ -38,6 +39,8 @@ final class SaleScreen extends StoreUi {
             replacing=state.getBoolean("replacing");
             seller=state.getString("seller",seller);
             paymentIndex=state.getInt("payment");
+            tender.received=state.getString("cashReceived","");
+            tender.rest=state.getInt("restMethod");
         } catch (JSONException ignored) { cart = new JSONArray(); }
     }
 
@@ -47,6 +50,8 @@ final class SaleScreen extends StoreUi {
         state.putBoolean("replacing",replacing);
         state.putString("seller",seller);
         state.putInt("payment",paymentIndex);
+        state.putString("cashReceived",tender.received);
+        state.putInt("restMethod",tender.rest);
     }
 
     boolean hasItems() { return cart.length()!=0 || replacing; }
@@ -55,6 +60,7 @@ final class SaleScreen extends StoreUi {
         cart=new JSONArray();
         replacing=false;
         paymentIndex=2;
+        tender.clear();
         receiptId=UUID.randomUUID().toString();
     }
 
@@ -78,6 +84,12 @@ final class SaleScreen extends StoreUi {
             receiptId=check.getString("id");
             replacing=true;
             paymentIndex=Math.max(0,java.util.Arrays.asList(SaleSheet.PAYMENTS).indexOf(check.optString("payment")));
+            tender.clear();
+            if (check.optLong("cashKop")>0) {
+                tender.received=java.math.BigDecimal.valueOf(check.getLong("cashKop"),2).toPlainString();
+                tender.rest=paymentIndex;
+                paymentIndex=1;
+            }
             seller=check.optString("seller");
             review();
         } catch (JSONException e) {clear();toast("Не удалось прочитать чек");}
@@ -89,6 +101,7 @@ final class SaleScreen extends StoreUi {
             cart=new JSONArray(draft.getJSONArray("cart").toString());
             receiptId=draft.getString("id");
             seller=draft.optString("seller");
+            tender.restore(draft);
             paymentIndex=CashRegister.restored(draft.optInt("method"),new TransferUi(a).active()!=null,false);
             review();
         } catch (JSONException e) {clear();toast("Не удалось открыть чек");}
@@ -124,7 +137,7 @@ final class SaleScreen extends StoreUi {
         Checkout() {
             super(SaleScreen.this.a,cart,marketId.isEmpty() ? Mode.DIRECT :
                             SaleScreen.this.replacing ? Mode.CORRECTION : Mode.MARKET,
-                    paymentIndex,seller,marketId.isEmpty() ? null :
+                    paymentIndex,SaleScreen.this.tender,seller,marketId.isEmpty() ? null :
                             new TransferUi(SaleScreen.this.a).active());
         }
 
@@ -159,7 +172,10 @@ final class SaleScreen extends StoreUi {
             a.market.go(correction ? "receipts" : "sell");
         }
         @Override void park() {
-            if (a.editMarket(marketId,(data,m) -> MarketDrafts.park(m,currentId,cart,paymentIndex,seller))) {
+            if (a.editMarket(marketId,(data,m) -> {
+                MarketDrafts.park(m,currentId,cart,paymentIndex,seller);
+                tender.save(SaleBook.find(MarketDrafts.list(m),currentId));
+            })) {
                 clear();
                 dialog.dismiss();
                 a.market.go("sell");
@@ -168,7 +184,7 @@ final class SaleScreen extends StoreUi {
         }
         @Override void finish(MarketOffers.Quote offer) {
             boolean corrected=SaleScreen.this.replacing;
-            if (!a.checkout(receiptId,marketId,cart,paymentMethod(),seller,corrected)) return;
+            if (!a.checkout(receiptId,marketId,cart,paymentMethod(),seller,corrected,tender.part())) return;
             clear();
             dialog.dismiss();
             if (!marketId.isEmpty()) a.market.go(corrected ? "receipts" : "sell");
@@ -211,6 +227,7 @@ final class SaleScreen extends StoreUi {
                 metric(panel,"Скетч № "+receipt.optInt("sketchNumber"),receipt.optString("payment"),INK);
             }
             if (panel.getChildCount()==0) continue;
+            if (product==null) splitDetails(panel,receipt);
             JSONObject venue = SaleBook.find(a.items("markets"),receipt.optString("marketId"));
             if (venue!=null) metric(panel,"Маркет",venue.optString("name"),INK);
             else if (receipt.has("venue")) metric(panel,"Маркет",receipt.optString("venue"),INK);

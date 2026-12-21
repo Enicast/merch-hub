@@ -30,6 +30,7 @@ final class TeamScreen extends StoreUi {
     private JSONArray cart=new JSONArray();
     private String receiptId=TeamSales.id();
     private int paymentIndex=2;
+    private final CashRegister.Tender tender=new CashRegister.Tender();
     private Checkout checkout;
     private JSONObject journal;
     private int tab, seen;
@@ -332,6 +333,7 @@ final class TeamScreen extends StoreUi {
         cart=new JSONArray();
         receiptId=TeamSales.id();
         paymentIndex=2;
+        tender.clear();
     }
 
     private void drafts() {
@@ -342,6 +344,7 @@ final class TeamScreen extends StoreUi {
                     try {
                         JSONArray lines=new JSONArray(draft.getJSONArray("cart").toString());
                         receiptId=draft.getString("id");
+                        tender.restore(draft);
                         paymentIndex=CashRegister.restored(draft.optInt("method"),recipient(journal.optJSONObject("state"))!=null,false);
                         cart=lines;
                         render();
@@ -371,7 +374,7 @@ final class TeamScreen extends StoreUi {
         private final String currentId=receiptId;
 
         Checkout(JSONObject state) {
-            super(TeamScreen.this.a,cart,Mode.TEAM,paymentIndex,owner ? "Автор" : TeamScreen.this.a.team.helperName(),
+            super(TeamScreen.this.a,cart,Mode.TEAM,paymentIndex,TeamScreen.this.tender,owner ? "Автор" : TeamScreen.this.a.team.helperName(),
                     TeamScreen.this.recipient(state));
         }
 
@@ -410,7 +413,7 @@ final class TeamScreen extends StoreUi {
             dialog.dismiss();
         }
         @Override void park() {
-            if (!ready() || !a.team.park(room,currentId,cart,paymentIndex)) {
+            if (!ready() || !a.team.park(room,currentId,cart,paymentIndex,tender)) {
                 toast("Не удалось отложить чек. Проверьте смену и место на телефоне.");
                 return;
             }
@@ -420,6 +423,7 @@ final class TeamScreen extends StoreUi {
         }
         @Override void finish(MarketOffers.Quote offer) throws JSONException {
             JSONObject ticket=TeamSales.ticket(currentId,cart,paymentMethod()).put("saving",offer.saving);
+            if (tender.part()>0) ticket.put("cashKop",tender.part());
             if (!a.team.sell(room,market,ticket,CashRegister.bank(paymentMethod()))) {
                 toast("Чек не записан. Проверьте остатки и место на телефоне.");
                 render();

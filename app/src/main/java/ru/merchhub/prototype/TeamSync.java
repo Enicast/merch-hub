@@ -100,11 +100,12 @@ final class TeamSync {
         return sell(room,market,ticket,false);
     }
 
-    boolean park(String room,String id,JSONArray cart,int method) {
+    boolean park(String room,String id,JSONArray cart,int method,CashRegister.Tender paid) {
         try {
             JSONObject log=read(room);
             if (log==null) return false;
             TeamSales.park(log,id,cart,method);
+            paid.save(SaleBook.find(MarketDrafts.list(log),id));
             return write(room,log);
         } catch (Exception ex) {return false;}
     }

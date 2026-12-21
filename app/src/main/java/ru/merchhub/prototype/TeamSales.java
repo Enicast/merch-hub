@@ -42,7 +42,11 @@ final class TeamSales {
         if (demand && (state.optInt("version")<2 ||
                 SaleBook.find(state.optJSONArray("items"),ticket.optString("product"))==null)) return false;
         JSONArray cart=demand ? new JSONArray() : ticket.getJSONArray("cart");
-        if (!demand && MarketOffers.quote(cart,state).saving!=ticket.optLong("saving")) return false;
+        if (!demand) {
+            MarketOffers.Quote offer=MarketOffers.quote(cart,state);
+            if (offer.saving!=ticket.optLong("saving")) return false;
+            CashRegister.validatePart(ticket.optString("payment"),ticket.optLong("cashKop"),offer.total);
+        }
         for (int i=0;i<cart.length();i++) {
             JSONObject line=cart.getJSONObject(i);
             JSONObject item=SaleBook.find(state.getJSONArray("items"),line.getString("id"));
@@ -82,7 +86,7 @@ final class TeamSales {
             long time=event.getLong("time");
             data=SaleBook.record(data,key,date.format(new Date(time)),time,marketId,
                     event.getJSONArray("cart"),event.getString("payment"),
-                    confirmed ? event.getString("seller") : "Автор",false,true);
+                    confirmed ? event.getString("seller") : "Автор",false,true,event.optLong("cashKop"));
         }
         if (data==source) data=new JSONObject(source.toString());
         MarketStock.require(data,marketId).put("teamSeq",cursor);

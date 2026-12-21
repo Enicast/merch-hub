@@ -27,6 +27,31 @@ final class CashRegister {
 
     static int[] choices(boolean qr) {return qr ? new int[]{2,3,1} : new int[]{2,1};}
 
+    // A mixed receipt keeps its bank method. Only the cash portion is stored separately.
+    static void validatePart(String payment,long cashKop,long total) {
+        MarketStock.ensure(cashKop==0 || bank(payment) && cashKop>0 && cashKop<total,
+                "Проверьте части оплаты");
+    }
+
+    static final class Tender {
+        String received="";
+        int rest;
+
+        void clear() {received="";rest=0;}
+
+        void save(JSONObject draft) throws JSONException {
+            if (!received.isEmpty()) draft.put("received",received).put("restMethod",rest);
+        }
+
+        void restore(JSONObject draft) {
+            received=draft.optString("received");
+            rest=draft.optInt("restMethod");
+            if (rest!=2 && rest!=3) rest=0;
+        }
+
+        long part() {return rest==0 || received.isEmpty() ? 0 : SaleBook.kopecks(received);}
+    }
+
     static final class Hour {
         long amount;
         int receipts;
@@ -38,6 +63,10 @@ final class CashRegister {
         SimpleDateFormat clock=new SimpleDateFormat("yyyy-MM-dd HH:00",Locale.US);
         for (JSONObject check:report.payments) {
             long value=check.optLong("totalKop");
+            long part=check.optLong("cashKop");
+            validatePart(check.optString("payment"),part,value);
+            cash=Math.addExact(cash,part);
+            value-=part;
             switch(check.optString("payment")) {
                 case CASH: cash=Math.addExact(cash,value);break;
                 case CARD: card=Math.addExact(card,value);break;
@@ -47,7 +76,7 @@ final class CashRegister {
             }
             String key=clock.format(new Date(check.optLong("time")));
             Hour h=hours.computeIfAbsent(key,k -> new Hour());
-            h.amount=Math.addExact(h.amount,value);
+            h.amount=Math.addExact(h.amount,check.optLong("totalKop"));
             h.receipts++;
         }
     }

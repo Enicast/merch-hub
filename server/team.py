@@ -321,10 +321,12 @@ def sale(db, team, sender, label, data, now):
     nonce = m.text(data.get("request"), 64)
     stamp = integer(data.get("time"), 1, 4102444800000)
     room = team["id"]
+    cash=integer(data.get("cashKop",0),0,10**15)
     previous = db.execute("SELECT sender,receipt FROM tickets WHERE room=? AND nonce=?", (room, nonce)).fetchone()
     if previous:
         ticket = json.loads(previous["receipt"])
-        if "cart" not in ticket or ticket["cart"] != data.get("cart") or ticket["payment"] != data.get("payment") or ticket["time"] != stamp:
+        if ("cart" not in ticket or ticket["cart"] != data.get("cart") or ticket["payment"] != data.get("payment")
+                or ticket["time"] != stamp or ticket.get("cashKop",0)!=cash):
             raise m.Problem(409, "request_conflict")
         return {"ok": True}
     m.capacity(db)
@@ -350,10 +352,15 @@ def sale(db, team, sender, label, data, now):
         p.setdefault("initial",p["quantity"])
         p["quantity"] -= n
     rules=db.execute("SELECT deals FROM booth WHERE room=?",(room,)).fetchone()
-    if rules and integer(data.get("saving",0),0,10**15)!=savings(cart,json.loads(rules[0])):
+    saving=savings(cart,json.loads(rules[0])) if rules else 0
+    if integer(data.get("saving",0),0,10**15)!=saving:
         raise m.Problem(409,"invalid_discount")
+    if cash and (method not in ("СБП","QR") or cash>=sum(p["priceKop"]*p["quantity"] for p in cart)-saving):
+        raise m.Problem(400,"invalid_split")
     seq = team["seq"] + 1
     receipt = {"seq":seq, "request":nonce, "time":stamp, "seller":label, "payment":method, "cart":cart}
+    if cash:
+        receipt["cashKop"]=cash
     db.execute("INSERT INTO tickets VALUES(?,?,?,?,?)", (room, seq, nonce, sender, m.encode(receipt)))
     db.execute("UPDATE teams SET items=?,seq=? WHERE id=?", (m.encode(goods), seq, room))
     return {"ok": True}

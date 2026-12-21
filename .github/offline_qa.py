@@ -100,7 +100,7 @@ has_amount(page,"650")
 assert find(page,"Увеличить количество").get("enabled")=="false"
 tap("Наличные")
 tap("Получено 500 ₽")
-assert locate("Записать продажу").get("enabled")=="false"
+assert locate("Записать продажу").get("enabled")=="true"
 tap("Получено 1000 ₽")
 page=screen()
 assert "".join(find(page,"Сдача").get("text").split())=="Сдача350₽"
@@ -161,9 +161,12 @@ has_amount(screen(),"250")
 tap("Добавить товар")
 tap("Веточка")
 tap("Чек ·")
-tap_exact("QR")
+tap("Наличные")
+tap_exact("Получено 100 ₽")
+tap("QR на остаток")
 locate("QR для перевода")
-locate("Перевод · 400")
+locate("Перевод · 300")
+locate("Наличные 100")
 locate("Деньги получены")
 shot("form-qr")
 tap("Назад")
@@ -291,8 +294,13 @@ locate("Остатки",False)
 tap("Добавить в продажу · Кот в листьях")
 tap("Наличные")
 tap_exact("Получено 50 ₽")
-assert "".join(locate("Не хватает").get("text").split())=="Нехватает49₽"
-assert locate("Записать продажу").get("enabled")=="false"
+assert "Нехватает49₽" in "".join(locate("Не хватает").get("text").split())
+assert find(screen(),"QR на остаток") is None
+shot("form-shortfall")
+tap("Остаток переводом")
+locate("Перевод · 49")
+tap("Назад")
+assert locate("Записать продажу").get("enabled")=="true"
 tap_exact("Получено 100 ₽")
 assert "".join(locate("Сдача").get("text").split())=="Сдача1₽"
 assert locate("Записать продажу").get("enabled")=="true"
@@ -315,7 +323,7 @@ locate("Цена из каталога")
 tap("Закрыть")
 tap("Наличные")
 tap("Получено 2000 ₽")
-assert locate("Записать продажу").get("enabled")=="false"
+assert locate("Записать продажу").get("enabled")=="true"
 tap("Получено 5000 ₽")
 page=screen()
 assert "".join(find(page,"Сдача").get("text").split())=="Сдача2723₽"
@@ -379,7 +387,10 @@ tap("Лес")
 tap("Чек ·")
 has_amount(screen(),"799")
 tap("Наличные")
-tap("Записать продажу")
+tap_exact("Получено 500 ₽")
+tap("Остаток переводом")
+locate("Перевод · 299")
+tap("Деньги получены")
 locate("К отправке · 1 и товары")
 assert PACKAGE.encode() not in shell("logcat","-b","crash","-d")
 print("Confirmed code copy, photo upload shape and owner offline restock")

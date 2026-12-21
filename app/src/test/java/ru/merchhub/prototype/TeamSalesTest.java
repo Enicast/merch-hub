@@ -116,6 +116,18 @@ public class TeamSalesTest {
         assertEquals(1,data.getJSONArray("products").getJSONObject(0).getInt("stock"));
     }
 
+    @Test public void mixedOfflinePaymentReplayedOnceWithCashBreakdown() throws Exception {
+        JSONObject ticket=check().put("payment",CashRegister.QR).put("cashKop",375);
+        JSONArray batch=new JSONArray().put(ticket);
+        JSONObject data=TeamSales.merge(start(),"m","room",new JSONArray(),batch);
+        ticket.put("seq",1).put("seller","Автор");
+        data=TeamSales.merge(data,"m","room",batch,batch);
+        CashRegister totals=new CashRegister(MarketReport.read(MarketStock.require(data,"m"),data.getJSONArray("receipts"),0,null));
+        assertEquals(375,totals.cash);
+        assertEquals(625,totals.qr);
+        assertEquals(1,data.getJSONArray("receipts").length());
+    }
+
     @Test public void cursorCannotSkipAnUnreceivedSale() throws Exception {
         JSONObject data=start();
         JSONArray future=new JSONArray().put(check().put("seq",2).put("seller","Катя"));
