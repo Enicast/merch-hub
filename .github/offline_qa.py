@@ -20,7 +20,16 @@ def screen():
         time.sleep(0.6)
         result=shell("uiautomator","dump","/sdcard/offline.xml")
         if b"offline.xml" in result:
-            return ET.fromstring(shell("cat","/sdcard/offline.xml"))
+            page=ET.fromstring(shell("cat","/sdcard/offline.xml"))
+            # A cold CI image may show a launcher ANR over a healthy checkout.
+            # Only handle Quickstep's system dialog, never an app failure.
+            labels={n.get("text",""):n for n in page.iter("node") if n.get("package")=="android"}
+            if "Quickstep isn't responding" in labels and "Wait" in labels:
+                print("Waiting for the emulator launcher",flush=True)
+                x,y,x2,y2=map(int,re.findall(r'\d+',labels["Wait"].get("bounds")))
+                shell("input","tap",str((x+x2)//2),str((y+y2)//2))
+                continue
+            return page
     shot("form-missing-window")
     raise AssertionError("Android did not expose a window")
 
