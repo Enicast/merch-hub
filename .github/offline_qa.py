@@ -33,6 +33,8 @@ def locate(label,scroll=True):
         shell("input","swipe",str(w//2),str(3*h//4),str(w//2),str(h//3),"450")
         page=screen()
         n=find(page,label)
+    if n is None:
+        shot("form-lookup-failure")
     assert n is not None, (label, [x.get("text") for x in page.iter("node") if x.get("text")])
     return n
 
@@ -121,7 +123,7 @@ assert PACKAGE.encode() not in shell("logcat","-b","crash","-d")
 print("After process death: first sale retained, second sale queued, one item left")
 
 
-def tab(label):
+def tap_exact(label):
     nodes=[n for n in screen().iter("node") if label in (n.get("text"),n.get("content-desc"))]
     assert nodes,label
     x,y,x2,y2=map(int,re.findall(r'\d+',nodes[-1].get("bounds")))
@@ -130,7 +132,7 @@ def tab(label):
 
 shell("am","force-stop",PACKAGE)
 shell("am","start","-W","-n",PACKAGE+"/ru.merchhub.prototype.MainActivity")
-tab("Маркеты")
+tap_exact("Маркеты")
 tap("Открыть маркет Городской маркет")
 tap("Изменить данные и статусы")
 locate("Сохранить",False)
@@ -151,7 +153,7 @@ assert locate("Заявка подана").get("checked")=="true"
 locate("Выбрать")
 tap("Заявка принята")
 tap("Закрыть")
-tab("Ещё")
+tap_exact("Ещё")
 tap("Настройки")
 tap("Тема")
 tap("Тёмная")
@@ -165,7 +167,7 @@ locate("Банк получения")
 shot("form-qr-settings")
 tap("Закрыть")
 tap("Назад")
-tab("Маркеты")
+tap_exact("Маркеты")
 tap("Открыть маркет Городской маркет")
 tap("Изменить данные и статусы")
 assert locate("Заявка принята").get("checked")=="false"
@@ -179,12 +181,12 @@ shot("form-clock")
 tap("Готово")
 locate("С 10:00")
 tap("Назад")
-tab("Полки")
+tap_exact("Полки")
 tap("Добавить полку")
 locate("Новая полка")
 shot("form-shelf")
 tap("Закрыть")
-tab("Каталог")
+tap_exact("Каталог")
 tap("Добавить товар")
 locate("Новый товар")
 shot("form-product")
@@ -206,11 +208,13 @@ shell("am","force-stop",PACKAGE)
 out=shell("am","instrument","-w","-e","scenario","checkout",PACKAGE+".test/ru.merchhub.prototype.OfflineFixture")
 assert b"checkout-ready" in out,out
 shell("am","start","-W","-n",PACKAGE+"/ru.merchhub.prototype.MainActivity")
-tab("Маркеты")
+tap_exact("Маркеты")
 tap("Открыть маркет Городской маркет")
 tap("Продолжить маркет")
 tap("Добавить в продажу · Кот в листьях")
-tap("Количество · Кот в листьях")
+tap_exact("Количество · Кот в листьях · 1")
+locate("Весь остаток")
+shot("form-quantity")
 tap("Весь остаток")
 tap("Готово")
 page=screen()
