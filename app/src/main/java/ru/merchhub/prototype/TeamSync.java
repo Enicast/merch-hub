@@ -52,7 +52,7 @@ final class TeamSync {
 
     private AtomicFile file(String room) {
         if (!room.matches("[a-f0-9]{32}")) throw new IllegalArgumentException();
-        return new AtomicFile(new File(a.getNoBackupFilesDir(),"team-"+room+".json"));
+        return new AtomicFile(new File(a.profileDir(a.getNoBackupFilesDir()),"team-"+room+".json"));
     }
 
     JSONObject read(String room) {

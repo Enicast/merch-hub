@@ -2,7 +2,7 @@ FROM python:3.14-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN pip install --no-cache-dir gunicorn==27.0.1
-COPY merch.py test_merch.py team.py test_team.py backup.py pay.html pay.js ./
+COPY shop_sync.py test_shop_sync.py merch.py test_merch.py team.py test_team.py backup.py pay.html pay.js ./
 COPY helper/ ./helper/
 COPY owner/ ./owner/
 USER 10001:10001

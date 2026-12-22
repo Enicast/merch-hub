@@ -32,7 +32,7 @@ jobs:
           node --check server/helper/store.js
           node --check server/helper/sw.js
           node .github/helper_qa.js
-          for file in server/owner/*.js .github/owner_smoke.js; do node --check "$file"; done
+          for file in server/owner/*.js .github/owner_smoke.js .github/shop_smoke.js; do node --check "$file"; done
           node .github/owner_qa.js
       - name: Check Android SDK
         run: |

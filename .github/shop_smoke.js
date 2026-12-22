@@ -1,0 +1,100 @@
+"use strict";
+// Two independent owner profiles on an isolated local server. No production credentials.
+const {webkit,chromium}=require("playwright"),assert=require("node:assert/strict");
+const {spawn}=require("node:child_process"), {once}=require("node:events");
+const {createInterface}=require("node:readline"),path=require("node:path");
+const fixture=`
+import sys
+sys.path.insert(0,".")
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from wsgiref.simple_server import make_server, WSGIRequestHandler
+import merch
+class Quiet(WSGIRequestHandler):
+    def log_message(self,*a): pass
+with TemporaryDirectory() as tmp, make_server("127.0.0.1",0,merch.create_app(Path(tmp)/"test.sqlite"),handler_class=Quiet) as http:
+    print(http.server_port,flush=True)
+    http.serve_forever()
+`;
+const server=spawn(process.env.PYTHON||"python3",["-B","-u","-c",fixture],{cwd:"server",windowsHide:true,stdio:["ignore","pipe","inherit"]});
+const browsers=[],errors=[];
+async function run(){
+    const [port]=await once(createInterface({input:server.stdout}),"line");
+    const api="http://127.0.0.1:"+Number(port)+"/merch-hub/v1/";
+    async function open(w,h,desktop=false){
+        const browser=desktop?await chromium.launch({channel:"msedge",headless:true}):await webkit.launch();
+        browsers.push(browser);
+        const context=await browser.newContext({viewport:{width:w,height:h},isMobile:!desktop,hasTouch:!desktop});
+        const p=await context.newPage();
+        p.setDefaultTimeout(7500);
+        p.on("pageerror",e=>errors.push(e.message));
+        await p.goto(api+"app/");
+        await p.waitForFunction(()=>cacheReady);
+        const tap=async(a,k)=>{
+            await p.waitForFunction(()=>!busy);
+            await p.locator((await p.locator("dialog").isVisible()?"dialog ":"")+'[data-act="'+a+'"]:visible'+
+                (k==null?"":'[data-k="'+k+'"]')).first().click();
+            await p.waitForFunction(()=>!busy);
+        };
+        const fill=(k,v)=>p.locator('dialog [name="'+k+'"]').fill(String(v));
+        const submit=async()=>{await p.locator("dialog button[type=submit]").click();await p.waitForFunction(()=>!busy);};
+        const shot=async n=>{
+            assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),n);
+            if(process.env.SHOTS)await p.screenshot({path:path.join(process.env.SHOTS,n+".png")});
+        };
+        async function auth(login,code){
+            await tap("more");await tap("account");await tap("auth",code?"login":"register");
+            await fill("login",login);
+            if(code)await fill("code",code);else {await fill("name","Лист");await p.check('[name="saved"]');}
+            await submit();
+            await p.waitForFunction(()=>Vault.data.auth?.shop);
+        }
+        async function sync(){
+            await p.evaluate(()=>document.activeElement?.blur());
+            for(let i=0;i<5;i++){
+                await p.evaluate(()=>syncAll());
+                if(await p.evaluate(()=>Vault.data.exchange?.seen>0&&Vault.data.exchange.seq===Vault.data.exchange.seen&&!Vault.data.exchange.dirty))return;
+                await p.waitForTimeout(300);
+            }
+            throw Error(await p.evaluate(()=>Exchange.status(Vault.data)));
+        }
+        async function sell(){
+            await tap("products");await tap("sell");await tap("pick");
+            await shot(desktop?"pc-sale":"ipad-sale");
+            await tap("sidePlus");await tap("cart");await tap("method","1");await tap("billCash","500");await submit();
+        }
+        return {p,tap,fill,submit,auth,sync,context,sell,shot};
+    }
+    const a=await open(820,1180),b=await open(1440,900,true);
+    await a.tap("newProduct");await a.fill("name","Кот");await a.fill("stock",10);await a.fill("price",150);
+    if(process.env.DEMO)await a.p.setInputFiles("dialog input[type=file]",path.join(process.env.DEMO,"demo0.jpg"));
+    await a.submit();
+    await a.auth("cats");await a.sync();
+    await a.tap("device");const code=await a.p.locator("#code").innerText();await a.tap("dismiss");
+    await b.auth("cats",code);await b.sync();
+    assert.equal(await b.p.evaluate(()=>store().products[0]?.stock),10);
+    if(process.env.DEMO)assert.ok(await b.p.evaluate(()=>!!Vault.photo(store().products[0].id)));
+    await a.context.setOffline(true);await b.context.setOffline(true);
+    await a.sell();await b.sell();
+    await a.p.evaluate(()=>Vault.change((d,s)=>{s.products[0].price=175;}));
+    await b.p.evaluate(()=>Vault.change((d,s)=>{s.products[0].price=180;s.products[0].name="Кот в листьях";}));
+    await a.p.reload();await a.p.waitForFunction(()=>cacheReady);
+    await a.context.setOffline(false);await a.sync();await b.context.setOffline(false);await b.sync();await a.sync();
+    for(const {p} of [a,b])assert.deepEqual(await p.evaluate(()=>[store().products[0].stock,store().receipts.length,store().products[0].name]),[6,2,"Кот в листьях"]);
+    await b.tap("more");await b.tap("account");await b.tap("resolve");await b.tap("chooseOther");await b.sync();await a.sync();
+    assert.equal(await a.p.evaluate(()=>store().products[0].price),180);
+    assert.deepEqual(await a.p.evaluate(()=>Vault.data.exchange.conflicts),{});
+    await a.tap("more");await a.tap("account");await a.tap("newAccount");
+    await a.p.locator("dialog button[type=submit]").click();
+    await a.p.waitForFunction(()=>typeof Vault!=="undefined"&&Vault.data&&Vault.slot!=="main");
+    assert.equal(await a.p.evaluate(()=>store().products.length),0);
+    await a.auth("dogs");await a.sync();
+    assert.equal(await a.p.evaluate(()=>store().receipts.length),0);
+    await a.context.setOffline(true);
+    await a.tap("accounts");await a.p.locator('[data-act="switchAccount"][data-k="main"]').click();
+    await a.p.waitForFunction(()=>typeof Vault!=="undefined"&&Vault.data?.auth?.login==="cats");
+    assert.equal(await a.p.evaluate(()=>store().receipts.length),2);
+    assert.deepEqual(errors,[]);
+    console.log("iPad + desktop: device code, photos, two offline sales, price conflict, account isolation and offline switch OK");
+}
+run().catch(e=>{console.error(e);console.error(errors);process.exitCode=1;}).finally(async()=>{for(const b of browsers)await b.close();server.kill();});

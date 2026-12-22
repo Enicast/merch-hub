@@ -36,6 +36,7 @@ function catalog(s) {
         tagsBar+(!sale?pair(button("Теги","editTags"),button("Новая продажа","sell")):"")+
         (ctx.parked?.length&&sale?link("Отложено · "+ctx.parked.length,"parked"):"")+
         (s.products.length?'<div id="tiles" class="grid">'+tiles(s)+'</div>':box(row("plus","Первый товар","Фото, цена, остаток","newProduct")))+
+        (sale&&matchMedia("(min-width:744px)").matches?receiptPanel(s,cart,q):"")+
         (cart.lines.length?'<div class="dock">'+cta("Чек · "+q.count+" шт. · "+cash(q.due),sale?"cart":"sell")+'</div>':"");
 }
 function detail(s) {
@@ -231,4 +232,16 @@ async function shopAction(a,k,x) {
     default:return false;
     }
     return true;
+}
+
+function receiptPanel(s,cart,q) {
+    return '<aside class="counter"><div class="between"><h2>Текущий чек</h2>'+(cart.lines.length?link("Отложить","park"):"")+'</div>'+
+        (cart.lines.length?'<div class="counter-lines">'+q.rows.map(({line:l,item,amount})=>
+            '<div class="basket-row">'+photo(find(s.products,l.id)||item,true)+
+            '<div class="grow">'+button(esc(item.name),"price",l.id,"link")+
+            '<div class="between step">'+button("−","sideLess",l.id)+esc(l.quantity)+button("+","sidePlus",l.id)+
+            '<b>'+cash(amount)+'</b></div></div></div>').join("")+'</div>'+
+            (q.saving?line("Скидка",cash(q.saving)):"")+line(q.count+" шт.",cash(q.due))+
+            cta("Перейти к оплате","cart"):
+            note("Выберите товар слева. Он появится в этом чеке."))+'</aside>';
 }

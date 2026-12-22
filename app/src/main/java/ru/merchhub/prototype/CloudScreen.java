@@ -22,13 +22,14 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
 
-/** The local shop is authoritative. Only an explicit confirmation uploads a snapshot. */
+/** Sign-in, store exchange and separate manual recovery copies. */
 final class CloudScreen extends StoreUi {
     static final int EXPORT=315;
     private final CloudSession session;
     private final LinearLayout page;
     private final TextView message;
     private boolean busy;
+    private boolean enableSync;
 
     CloudScreen(MainActivity a) {
         super(a);
@@ -72,6 +73,8 @@ final class CloudScreen extends StoreUi {
                 if (login) {
                     try {
                         session.save(result.getString("token"));
+                        Profiles.bind(a,result.getString("login"));
+                        a.ledger().edit().putBoolean("sync",enableSync).apply();
                         a.getSharedPreferences("profile",0).edit().putString("login",result.getString("login")).apply();
                     } catch (Exception problem) {
                         session.clear();
@@ -160,11 +163,18 @@ final class CloudScreen extends StoreUi {
             if (Build.VERSION.SDK_INT>=26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         }
         page.addView(form);
+        android.widget.CheckBox sync=new android.widget.CheckBox(a);
+        sync.setText("Синхронизировать магазин и фото с моими устройствами");
+        sync.setTextColor(INK);
+        sync.setChecked(a.ledger().getBoolean("sync",true));
+        page.addView(sync);
         gap(page,14);
         page.addView(button(signup ? "Продолжить" : recover ? "Восстановить доступ" : "Войти",true,() -> {
             if (busy) return;
             String name=login.getText().toString().trim().toLowerCase(Locale.ROOT);
             if (!name.matches("[a-zа-яё0-9._-]{3,40}")) {toast("Логин от 3 до 40 букв, цифр, точек, дефисов и подчёркиваний");return;}
+            if(!Profiles.accepts(a,name)){toast("Выберите нужный аккаунт или добавьте новый в «Мой аккаунт»");return;}
+            enableSync=sync.isChecked();
             String value=field.getText().toString().trim();
             if (signup && (value.isEmpty() || value.length()>64)) {toast("Название от 1 до 64 знаков");return;}
             if (!signup) {
@@ -183,7 +193,7 @@ final class CloudScreen extends StoreUi {
         if (!signup && !recover)
             page.addView(link("Нет доступа к старому телефону",() -> form("recover",login.getText().toString())),size(FULL,FIT));
         gap(page,12);
-        page.addView(text("Данные магазина остаются на телефоне. Копии отправляются вручную.",14,MUTED,false));
+        page.addView(text("Синхронизация передаёт участникам магазина данные, включая фото, чеки, расходы и контакты. Реквизиты QR и профиль остаются на телефоне.",14,MUTED,false));
     }
 
     private void recovery(String path,JSONObject body) {
@@ -220,6 +230,8 @@ final class CloudScreen extends StoreUi {
         while (page.getChildCount()>3) page.removeViewAt(3);
         String login=me.optString("login"), current=me.optString("device");
         message.setText(String.format(Locale.ROOT,"Выполнен вход · %s",login));
+        Profiles.bind(a,login);
+        a.exchange.controls(page,me);
         section(page,"Резервные копии",null,null);
         LinearLayout shops=group();
         JSONArray list=me.optJSONArray("shops");
@@ -230,7 +242,7 @@ final class CloudScreen extends StoreUi {
         }
         page.addView(shops);
         gap(page,8);
-        page.addView(text("Обмена в реальном времени пока нет. Фото остаются на телефоне.",14,MUTED,false));
+        page.addView(text("Резервные копии хранятся отдельно от синхронизации, без фотографий.",14,MUTED,false));
         section(page,"Устройства","Обновить",this::reload);
         LinearLayout devices=group();
         JSONArray all=me.optJSONArray("devices");

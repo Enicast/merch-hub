@@ -51,6 +51,15 @@ final class MarketMode extends StoreUi {
         sessions.putBundle(id,bundle);
     }
 
+    boolean openCarts() {
+        remember();
+        for(String key:sessions.keySet()) {
+            Bundle b=sessions.getBundle(key);
+            if(b!=null && (b.getBoolean("replacing") || !"[]".equals(b.getString("cart","[]"))))return true;
+        }
+        return false;
+    }
+
     void save(Bundle state) {
         remember();
         state.putString("sessionId",id);
@@ -105,13 +114,16 @@ final class MarketMode extends StoreUi {
         String action=closed ? "Итоговый отчёт" : MarketStock.live(m) ? "Открыть кассу маркета"
                 : MarketStock.held(m) ? "Продолжить сборку" : "Собрать мерч";
         panel.addView(button(action,!closed,() -> enter(m)),size(FULL,FIT));
-        if (MarketStock.live(m)) {
+        if (MarketStock.live(m) && (!m.has("syncOwner")||m.has("teamId"))) {
             gap(panel,8);
             panel.addView(teamButton("Код маркета",() -> invite(m)),size(FULL,FIT));
         }
     }
 
     void enter(JSONObject m) {
+        if (m.has("syncOwner") && !m.has("teamId") && MarketStock.live(m)) {
+            toast("Общая смена открыта на другом устройстве. Войдите помощником по коду маркета");return;
+        }
         if (!managed(m)) {a.openMarket(m);return;}
         if (MarketStock.goods(m).length()==0) {
             new CatalogScreen(a,null).prepare(m);
@@ -152,6 +164,14 @@ final class MarketMode extends StoreUi {
     View create() {
         JSONObject m=current();
         review=null;
+        if (m.has("syncOwner") && !m.has("teamId") && MarketStock.live(m)) {
+            LinearLayout panel=page();
+            panel.addView(heading(m.optString("name"),()->a.showPage("markets"),null));
+            panel.addView(text("Общая смена открыта на другом устройстве. Для работы в кассе используйте код помощника.",16,INK,false));
+            panel.addView(button("Войти помощником",true,()->a.showPage("helper")));
+            return scroll(panel);
+        }
+        if (m.has("finalReport") && !"ranking".equals(screen) && !"archive".equals(screen)) screen="report";
         if (m.has("teamId") && MarketStock.live(m)) {
             screen="sell";
             a.shared=new TeamScreen(a,m.optString("teamId"),id);

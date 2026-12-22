@@ -11,3 +11,5 @@
 !helper/**
 !owner/
 !owner/**
+!shop_sync.py
+!test_shop_sync.py

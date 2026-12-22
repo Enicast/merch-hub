@@ -81,6 +81,8 @@ final class AccountScreen extends StoreUi {
         LinearLayout fields=group();
         entry(fields,"person",BLUE,"Имя",profile.getString("name","Указать имя"),() -> edit("name","Имя"));
         entry(fields,"edit",OK,"Логин",profile.getString("login","Указать логин"),() -> edit("login","Логин"));
+        entry(fields,"team",BLUE,"Сменить или добавить аккаунт",a.ledger().getString("bound","Отдельные магазины"),()->new Profiles(a).choose());
+        entry(fields,"updates",BLUE,"Синхронизация",a.exchange.status(),()->a.showPage("cloud"));
         entry(fields,"updates",BLUE,"Устройства и копии",new CloudSession(a).present()
                 ? "Управление доступом и копиями" : "Создать аккаунт или войти",() -> a.showPage("cloud"));
         page.addView(fields);

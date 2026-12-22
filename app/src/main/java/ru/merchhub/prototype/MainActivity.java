@@ -2,6 +2,7 @@ package ru.merchhub.prototype;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import static ru.merchhub.prototype.StoreUi.*;
 import android.graphics.Bitmap;
@@ -40,7 +41,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Native Android Views with local storage and optional manual backups. */
+/** Native Android Views with profile-scoped local storage. */
 public class MainActivity extends Activity {
     private static final String STORE = "merch_hub_native_v1";
     private static final int EXPORT_REQUEST = 201, PHOTO_REQUEST = 202;
@@ -66,7 +67,52 @@ public class MainActivity extends Activity {
     private String current = "home", pendingExport;
     private java.util.function.Consumer<String> photoResult;
 
+    private String slot="";
+    ShopExchange exchange;
+
+    // Pin the activity (including late network callbacks) to its original account.
+    // Empty suffix keeps existing installations and credentials in place.
+    @Override public SharedPreferences getSharedPreferences(String name,int mode) {
+        if (slot!=null && !slot.isEmpty() && (STORE.equals(name) || "profile".equals(name)
+                || "cloud".equals(name) || "team".equals(name) || "helper-session".equals(name)
+                || "dismissed-alerts".equals(name) || "experimental-payments".equals(name)
+                || "appearance".equals(name))) name+="-"+slot;
+        return super.getSharedPreferences(name,mode);
+    }
+    SharedPreferences ledger() {return getSharedPreferences(STORE,0);}
+    String slot() {return slot;}
+    File profileDir(File root) {
+        if (slot.isEmpty()) return root;
+        File dir=new File(root,slot);
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+    private File photoDir() {return new File(profileDir(getFilesDir()),"product-photos");}
+    boolean occupied() {return sale.hasItems() || market.openCarts();}
+    boolean canApply() {
+        return !isFinishing() && !isDestroyed() && hasWindowFocus() && photoResult==null &&
+                !occupied() && !"supply".equals(current) && !"helper".equals(current)
+                && !(getCurrentFocus() instanceof EditText);
+    }
+    boolean applyExchange(JSONObject next,String name,SharedPreferences.Editor editor,boolean changed) throws Exception {
+        ProductTags updated=ProductTags.load(next);
+        if (!editor.putString("data",next.toString()).putString("shop",name).commit()) return false;
+        data=next; tags=updated;
+        if ("cloud".equals(current) || "account".equals(current) || changed) {
+            if ("product".equals(current) && SaleBook.find(items("products"),detailId)==null) current="products";
+            if ("shelf".equals(current) && SaleBook.find(items("shelves"),selectedShelf)==null) current="shelves";
+            if ("session".equals(current) && market.current()==null) current="markets";
+            showPage(current);
+        }
+        return true;
+    }
     @Override public void onCreate(Bundle bundle) {
+        slot=Profiles.current(this);
+        if (bundle!=null && !slot.equals(bundle.getString("profileSlot",""))) bundle=null;
+        if (bundle==null && getIntent().getBooleanExtra("addProfile",false)) {
+            current="cloud";
+            getIntent().removeExtra("addProfile");
+        }
         boolean dark = Themes.apply(this);
         super.onCreate(bundle);
         getWindow().setStatusBarColor(PAPER);
@@ -76,7 +122,7 @@ public class MainActivity extends Activity {
         if (bundle != null) { pendingExport=bundle.getString("pendingExport"); current=bundle.getString("current", "home"); }
         try {
             String saved=getSharedPreferences(STORE, MODE_PRIVATE).getString("data", null);
-            data=saved == null ? demo() : new JSONObject(saved);
+            data=saved==null ? (slot.isEmpty()?demo():new JSONObject()) : new JSONObject(saved);
         } catch (Exception e) { dataReadable=false; data=demo(); Toast.makeText(this,"Не удалось прочитать данные, показаны примеры",Toast.LENGTH_LONG).show(); }
         try {
             tags = ProductTags.load(data);
@@ -100,6 +146,7 @@ public class MainActivity extends Activity {
         archive=new ArchiveScreen(this);
         market = new MarketMode(this,bundle);
         team = new TeamSync(this);
+        exchange = new ShopExchange(this);
         shelves = new ShelvesScreen(this,bundle);
         supply = new SupplyScreen(this,bundle);
         if (bundle!=null) {
@@ -129,8 +176,10 @@ public class MainActivity extends Activity {
         super.onResume();
         UpdateChecker.resume(this);
         team.start();
+        exchange.start();
     }
     @Override protected void onPause() {
+        exchange.pause();
         team.pause();
         UpdateChecker.pause(this);
         super.onPause();
@@ -264,9 +313,9 @@ public class MainActivity extends Activity {
                 default: canvas.drawRoundRect(new RectF(4,5,20,20),2,2,stroke);line(canvas,8,9,16,9);line(canvas,8,13,16,13);break;
             }canvas.restore();}
     }
-    private File productPhotoFile(String filename){
+    File productPhotoFile(String filename){
         if(filename==null||!filename.matches("[a-zA-Z0-9_-]+\\.png"))return null;
-        return new File(new File(getFilesDir(),"product-photos"),filename);
+        return new File(photoDir(),filename);
     }
     boolean hasPhoto(String file) {
         if (file.matches("demo:[0-8]")) return true;
@@ -296,7 +345,7 @@ public class MainActivity extends Activity {
                 switch(orient){case ExifInterface.ORIENTATION_ROTATE_90:matrix.postRotate(90);break;case ExifInterface.ORIENTATION_ROTATE_180:matrix.postRotate(180);break;case ExifInterface.ORIENTATION_ROTATE_270:matrix.postRotate(270);break;case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:matrix.postScale(-1,1);break;case ExifInterface.ORIENTATION_FLIP_VERTICAL:matrix.postScale(1,-1);break;default:break;}
                 if(!matrix.isIdentity()){Bitmap rotated=Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),bitmap.getHeight(),matrix,true);if(rotated!=bitmap)bitmap.recycle();bitmap=rotated;}
             }catch(Exception ignored){}
-            File dir=new File(getFilesDir(),"product-photos");if(!dir.exists()&&!dir.mkdirs())throw new java.io.IOException("Cannot create photo directory");
+            File dir=photoDir();if(!dir.exists()&&!dir.mkdirs())throw new java.io.IOException("Cannot create photo directory");
             String name=UUID.randomUUID().toString()+".png";File out=new File(dir,name);
             try(OutputStream stream=new FileOutputStream(out)){if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,stream))throw new java.io.IOException("Cannot save photo");}
             bitmap.recycle();return name;
@@ -415,6 +464,7 @@ public class MainActivity extends Activity {
     }
     ProductTags tags() { return tags; }
     SaleScreen sales() { return sale; }
+    boolean readable() {return dataReadable;}
     String savedStore() {
         return dataReadable ? getSharedPreferences(STORE,MODE_PRIVATE).getString("data",null) : null;
     }
@@ -786,6 +836,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        out.putString("profileSlot",slot);
         out.putString("current",current);
         out.putString("pendingExport",pendingExport);
         out.putString("pendingCloud",pendingCloud);

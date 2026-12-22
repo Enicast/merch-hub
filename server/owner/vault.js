@@ -3,11 +3,26 @@
 // Pictures are in a second store so recording a sale never rewrites the photos.
 const Vault = (() => {
     const {requireValue:check}=Desk;
+    // Each tab is pinned to one account for its entire lifetime, including requests in flight.
+    const slot=localStorage.getItem("mh-active")||"main";
+    const dbName="merch-hub-owner"+(slot==="main"?"":"-"+slot);
+    const accounts=()=>Object.fromEntries(["main",...Object.keys(localStorage)
+        .filter(k=>/^mh-user-[a-f0-9]{32}$/.test(k)).map(k=>k.slice(8))].map(k=>[k,localStorage.getItem("mh-user-"+k)||"Локальный магазин"]));
+    function describe(){
+        try{localStorage.setItem("mh-user-"+slot,data.bound||data.name||"Локальный магазин");}catch{}
+    }
+    async function switchTo(key){
+        await serial;
+        check(!key||Object.hasOwn(accounts(),key),"Аккаунт не найден");
+        key=key||Desk.id();
+        localStorage.setItem("mh-active",key);
+        location.reload();
+    }
     let data,photos={},serial=Promise.resolve(),stale=false;
-    const channel=typeof BroadcastChannel==="function"?new BroadcastChannel("merch.owner.changed"):null;
+    const channel=typeof BroadcastChannel==="function"?new BroadcastChannel(dbName):null;
     function open() {
         return new Promise((resolve,reject)=>{
-            const r=indexedDB.open("merch-hub-owner",1);
+            const r=indexedDB.open(dbName,1);
             r.onupgradeneeded=()=>{
                 r.result.createObjectStore("ledger");
                 r.result.createObjectStore("photos");
@@ -38,6 +53,7 @@ const Vault = (() => {
                 };
             });
         } finally {db.close();}
+        describe();
         if(channel) channel.onmessage=e=>{
             if(e.data>data.rev) {
                 stale=true;
@@ -51,7 +67,7 @@ const Vault = (() => {
             const next=JSON.parse(JSON.stringify(data));
             const result=fn(next,next.store);
             if(result===false)return false;
-            if(mark){next.dirty=true;next.modified=Date.now();}
+            if(mark){if(next.exchange)next.exchange.dirty=true;next.dirty=true;next.modified=Date.now();}
             next.rev++;
             const db=await open();
             try {
@@ -71,7 +87,7 @@ const Vault = (() => {
             } finally {db.close();}
             if(replace)photos={};
             for(const [key,value] of Object.entries(images)) value?photos[key]=value:delete photos[key];
-            data=next;
+            data=next;describe();
             channel?.postMessage(next.rev);
             return true;
         });
@@ -157,7 +173,7 @@ const Vault = (() => {
             check(!outstanding(d.store),"Есть открытая смена или чек. Сначала завершите работу");
             for(const m of copy.store.markets) if(m.webTeam)check(d.auth?.login===m.webTeam.login,
                 "Для восстановления общей кассы войдите в аккаунт автора");
-            d.name=copy.name;d.store=copy.store;d.auto=false;
+            d.name=copy.name;d.store=copy.store;d.auto=false;delete d.exchange;
             d.dirty=base==null;d.base=base??null;
             d.transfer=null;d.backed=0;
             for(const m of d.store.markets)if(m.webTeam)m.webTeam.recipientDirty=true;
@@ -183,6 +199,6 @@ const Vault = (() => {
             throw Error("Слишком большое фото");
         } finally { URL.revokeObjectURL(url); }
     }
-    return {read,change,initial,snapshot,validate,restore,compress,outstanding,
+    return {read,change,initial,accounts,switchTo,slot,snapshot,validate,restore,compress,outstanding,
         get data(){return data;},photo:key=>photos[key]};
 })();

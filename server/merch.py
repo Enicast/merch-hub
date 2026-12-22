@@ -1,5 +1,6 @@
 """Store API. Caddy is the only public ingress."""
 import team
+import shop_sync
 import argparse
 import hashlib
 import hmac
@@ -67,7 +68,7 @@ def connect(path):
 def initialize(path):
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA + team.SCHEMA)
+        db.executescript(SCHEMA + team.SCHEMA + shop_sync.SCHEMA)
 
 
 def text(value, limit=64):
@@ -284,6 +285,9 @@ def dispatch(db, method, path, auth, data, now):
             raise Problem(404, "device_not_found")
         db.execute("DELETE FROM codes WHERE account=? AND issuer=?", (user, target))
         return {"revoked": True}
+    sync = re.fullmatch(r"/shops/([a-f0-9]{32})/sync(?:/photos/([a-f0-9]{64}))?", path)
+    if sync:
+        return shop_sync.serve(db,actor,sync[1],method,sync[2],data,now)
     match = re.fullmatch(r"/shops/([a-f0-9]{32})/snapshots(?:/([1-9][0-9]{0,16}))?", path)
     if match:
         return snapshots(db, user, match[1], method, match[2], data, now)
@@ -296,7 +300,7 @@ HELPER_ASSETS = {"":"text/html", "style.css":"text/css", "app.js":"text/javascri
 
 
 OWNER_ASSETS = {k:v for k,v in HELPER_ASSETS.items() if k != "store.js"}
-OWNER_ASSETS.update({k+".js":"text/javascript" for k in ("book","vault","network","ui","sheet","shop","market","profile")})
+OWNER_ASSETS.update({k+".js":"text/javascript" for k in ("book","vault","network","ui","sheet","shop","market","profile","exchange")})
 
 
 def web_bundle(owner=False):

@@ -50,6 +50,7 @@ function marketPage(s) {
     const m=cur();
     const meta=head(m.name,"markets",closed(m)?"":round("Изменить","edit","editMarket"))+note([m.city,day(m.date)].filter(Boolean).join(" · "));
     if(closed(m))return meta+cta("Итоги маркета","results")+button("Чеки","checks","","full")+archiveButton("markets",mid);
+    if(live(m)&&m.syncOwner&&!m.teamId)return meta+liveHero(s,m)+note("Общая смена открыта на другом устройстве. Для работы за этим столом войдите помощником.")+helper+button("Чеки","checks","","full");
     if(live(m))return meta+liveHero(s,m)+cta("Открыть кассу маркета","sell",mid)+box(
         row("team","Код маркета","Помощники и чат","team")+row("edit","Скетчи","Очередь и оплата","sketch")+
         row("box","Остатки","Пополнить ассортимент","inventory")+row("history","Чеки","Продажи и исправления","checks")+
@@ -311,6 +312,9 @@ async function marketAction(a,k,x) {
     case "method":await changeCart(c=>{c.method=+k;});cartModal();break;
     case "billCash":await cashInput(k);cartModal();break;
     case "split":await cashInput(formData().cash);bankModal(+k);break;
+    case "sideLess":case "sidePlus":
+        await changeCart((c,data)=>Desk.quantity(data,k,get(c.lines,k).quantity+(a==="sidePlus"?1:-1)));
+        render();break;
     case "less":case "plus":
         await changeCart((c,data)=>Desk.quantity(data,k,get(c.lines,k).quantity+(a==="plus"?1:-1)));
         render();cartModal();break;
@@ -349,7 +353,7 @@ async function marketAction(a,k,x) {
         const e=k!==""?m.expenses[+k]:null;
         modal("Расход",nameField(e?.name)+amount("Сумма, ₽","amount",e?e.amountKop/100:"",true)+(e?mark("Удалить расход","delete"):""),
             f=>marketChange(m=>{
-                const r={name:f.name.trim(),amountKop:money(f.amount)};
+                const r={id:e?.id||id(),name:f.name.trim(),amountKop:money(f.amount)};
                 if(f.delete)m.expenses.splice(+k,1);
                 else if(e)m.expenses[+k]=r;
                 else(m.expenses??=[]).push(r);

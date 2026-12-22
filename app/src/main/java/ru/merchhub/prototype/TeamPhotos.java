@@ -44,7 +44,7 @@ final class TeamPhotos {
     }
 
     static String file(String room,int index) {return "preview-"+room+"-"+index+".jpg";}
-    private static File path(MainActivity a,String room,int i) {return new File(a.getNoBackupFilesDir(),file(room,i));}
+    private static File path(MainActivity a,String room,int i) {return new File(a.profileDir(a.getNoBackupFilesDir()),file(room,i));}
 
     static int expected(JSONArray items) {
         int n=0;
@@ -74,7 +74,7 @@ final class TeamPhotos {
     }
 
     static void clear(MainActivity a,String room) {
-        File[] files=a.getNoBackupFilesDir().listFiles((dir,name) -> name.startsWith("preview-"+room+"-"));
+        File[] files=a.profileDir(a.getNoBackupFilesDir()).listFiles((dir,name) -> name.startsWith("preview-"+room+"-"));
         if (files!=null) for (File file:files) file.delete();
     }
 }

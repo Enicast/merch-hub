@@ -19,6 +19,7 @@ const navFor=()=>({detail:"products",shelf:"shelves",supplies:"shelves",market:"
     history:"more",settings:"more",production:"more",archive:"more"})[screen]||screen;
 function resetFilters(){low=false;tags=[];search="";zone="";allTags=false;}
 function go(next,key="") {
+    if(next==="sell"&&key&&find(store().markets,key)?.syncOwner&&!find(store().markets,key)?.teamId)next="market";
     hide();resetFilters();
     if(next==="detail")pid=key||pid;
     if(next==="shelf")sid=key||sid;
@@ -75,14 +76,18 @@ function chart(checks) {
 }
 function render() {
     const s=store(),d=Vault.data;
+    if(screen==="sell"&&mid&&cur().syncOwner&&!cur().teamId)screen="market";
+    document.body.dataset.view=screen;
     applyTheme(d);
     const views={home,products:catalog,detail,markets:marketsPage,market:marketPage,sell:catalog,team:teamPage,
         checks:receiptsPage,results:resultsPage,inventory,sketch:sketchPage,shelves:shelvesPage,shelf:shelfPage,
         history:receiptsPage,production:productionPage,archive:archivePage,more,account:accountPage,backups:backupPage,
         settings:settingsPage};
-    const msg=offline||networkWarning?"Нет связи · продажи сохраняются на устройстве":"";
+    const msg= offline||networkWarning?"Нет связи · продажи сохраняются на устройстве":"";
     el("main").innerHTML=(msg&&!dismissed?'<div class="warning">'+msg+round("Скрыть","close","dismissAlert")+'</div>':"")+
         (upgrade?note("Обновление готово. Применится после закрытия всех окон магазина."):"")+
+        (d.exchange?.conflicts&&Object.keys(d.exchange.conflicts).length&&screen!=="account"?
+            row("cloud","Нужна сверка · "+Object.keys(d.exchange.conflicts).length,"Сохранены оба варианта","account"):"")+
         views[screen](s,d);
     el("nav").innerHTML=pages.map(([k,label])=>button(icon(k)+esc(label),k,"",k===navFor()?"selected":"")).join("");
 }
@@ -102,6 +107,7 @@ async function syncAll() {
             catch(e){failed=true;}
             updated=updated||rev!==Vault.data.rev;
         }
+        if(!busy&&!el("sheet").open)updated=await Exchange.run()||updated;
         const now=Date.now();
         if(d.auto&&d.auth&&d.dirty&&d.base!=null&&now-backedAt>=65000) {
             backedAt=now;
@@ -114,7 +120,7 @@ async function syncAll() {
     if(updated||was!==failed||screen==="team"||screen==="sell"||screen==="market")refresh();
 }
 function iosBrowser(){
-    return /iPad|iPhone|iPod/.test(navigator.userAgent)&&!navigator.standalone&&!matchMedia("(display-mode: standalone)").matches;
+    return (/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)&&!navigator.standalone&&!matchMedia("(display-mode: standalone)").matches;
 }
 async function shell() {
     if(!navigator.serviceWorker)return;
@@ -136,7 +142,7 @@ async function dispatch(a,k,x) {
     if(a==="low"){go("products");low=true;render();return;}
     if(["home","markets","market","products","detail","shelves","shelf","sell","team","checks","results","inventory",
         "sketch","more","account","backups","settings","production","archive","history"].includes(a)){go(a,k);return;}
-    if(await shopAction(a,k,x)||await marketAction(a,k,x)||await profileAction(a,k,x))return;
+    if(await Exchange.action(a,k,x)||await shopAction(a,k,x)||await marketAction(a,k,x)||await profileAction(a,k,x))return;
     throw Error("Обновите приложение");
 }
 async function guard(fn) {
@@ -146,6 +152,7 @@ async function guard(fn) {
     finally{busy=false;}
 }
 function listen() {
+    matchMedia("(min-width:744px)").addEventListener("change",refresh);
     document.addEventListener("click",e=>{
         const node=e.target.closest("[data-act]");
         if(!node || busy)return;
@@ -179,7 +186,8 @@ function listen() {
 (async()=>{
     try {
         await Vault.read();listen();offline=!navigator.onLine;
-        if(iosBrowser()&&!Vault.data.rev)installInfo();
+        if(iosBrowser()&&!Vault.data.rev&&!sessionStorage.getItem("mh-add"))installInfo();
+        if(sessionStorage.getItem("mh-add")){sessionStorage.removeItem("mh-add");go("account");}
         render();shell().catch(()=>toast("Не удалось сохранить приложение для работы без сети"));
         navigator.storage?.persist?.().catch(()=>{});
         setInterval(syncAll,10000);syncAll();

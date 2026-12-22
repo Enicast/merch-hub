@@ -2,14 +2,14 @@
 const helperURL=new URL("helper/",Network.base).href;
 function more(s,d) {
     return head("Ещё")+box(row("team",d.profile||"Мой аккаунт",d.auth?.login||"Создать аккаунт или войти","account")+
-        row("cloud","Резервные копии",d.dirty?"Есть изменения":"Сохранение и восстановление","backups"))+
+        (d.auth?row("cloud","Синхронизация",Exchange.status(d),"account"):"")+row("cloud","Резервные копии",d.dirty?"Есть изменения":"Сохранение и восстановление","backups"))+
         box(row("box","Производство","Тиражи, типографии, коллекты","production")+
         row("history","История продаж","Все чеки","history")+row("archive","Архив","Скрытые записи","archive")+
         row("settings","Настройки","Магазин, тема и оплата по QR","settings")+
         row("down","На экран «Домой»",cacheReady?"Готово без сети":"Проверить установку","install"))+helper;
 }
 function installInfo() {
-    modal("Мерч-хаб на iPhone",note("1. Откройте эту страницу в Safari и нажмите «Поделиться».")+
+    modal("Мерч-хаб на iPhone и iPad",note("1. Откройте эту страницу в Safari и нажмите «Поделиться».")+
         note("2. Выберите «На экран Домой». Если есть переключатель «Открывать как веб-приложение», включите его. Нажмите «Добавить».")+
         note("3. Запустите магазин с иконки при включённом интернете и дождитесь «Готово к работе без сети».")+
         note("Начинайте ввод данных с иконки. Вкладка Safari и установленное приложение могут хранить разные магазины.")+
@@ -25,7 +25,7 @@ function settingsPage(s,d) {
         note(cacheReady?"Готово к работе без сети":"Проверьте доступ к интернету перед началом смены.");
 }
 function accountPage(s,d) {
-    return head("Мой аккаунт","more")+(d.auth?
+    return head("Мой аккаунт","more")+Exchange.panel(d)+(d.auth?
         box(line("Логин",d.auth.login)+row("plus","Добавить устройство","Выдать код на 5 минут","device")+
             row("team","Устройства","Просмотр и отключение","devices")+row("cloud","Резервные копии","","backups")+
             row("history","Войти заново","Если срок сеанса истёк","auth","login")+
@@ -34,7 +34,7 @@ function accountPage(s,d) {
         box(row("plus","Создать аккаунт","Подключить магазин","auth","register")+
             row("team","Войти","Логин и код с другого устройства","auth","login")+
             row("history","Восстановить доступ","По резервному коду","auth","recover")))+
-        note("Вход не заменяет локальные записи. Для переноса магазина выберите его копию. Код помощника подходит только для кассы помощника.");
+        note("Для другого логина добавьте отдельный аккаунт. Переход между сохранёнными аккаунтами доступен без пароля на этом устройстве.");
 }
 function recovery() {
     const alphabet="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -51,24 +51,27 @@ function authForm(type) {
     modal(({login:"Вход",register:"Создать аккаунт",recover:"Восстановить доступ"})[type],
         field("Логин","login",d.bound||"","text",'required minlength="3" maxlength="40" autocapitalize="none" autocorrect="off"')+
         (type==="register"?nameField(d.name,"Название магазина"):field(secret?"Старый резервный код":"Код устройства","code","","text",'required autocomplete="off"'))+
+        mark("Синхронизировать магазин и фото с моими устройствами через сервер","sync",d.exchange?.enabled??true)+note("Общие данные магазина, в том числе выручка и контакты, будут доступны его участникам. Профиль и реквизиты QR останутся здесь.")+
         (secret?(type==="recover"?note("Остальные устройства и помощники будут отключены. Старый код перестанет действовать."):"")+
             note("Запишите новый резервный код отдельно от телефона. Он нужен для восстановления доступа.")+
             '<div class="code" id="code">'+secret+'</div>'+link("Скопировать код","copyCode")+mark("Я сохранил код","saved"):""),async f=>{
             const login=f.login.trim().toLowerCase();
-            check(!d.bound||d.bound===login||!Vault.outstanding(d.store)&&Book.sections.every(k=>!d.store[k].length),
-                "Локальный магазин связан с другим логином");
+            check((!d.bound||d.bound===login)&&!Object.entries(Vault.accounts()).some(([k,v])=>k!==Vault.slot&&v===login),
+                "Проверьте выбранный аккаунт. Для нового логина нажмите «Добавить аккаунт»");
             check(!secret||f.saved,"Сначала сохраните резервный код");
             if(type==="recover")check(!active(d.store).some(m=>m.teamId),"Завершите смены или войдите по коду устройства");
-            const result=await Network.api(type,{login,device:"Мерч-хаб Web",...(secret?{recovery:secret}:{}),
+            const result=await Network.api(type,{login,device:iosBrowser()||navigator.standalone?"Мерч-хаб iOS":"Мерч-хаб Web",...(secret?{recovery:secret}:{}),
                 ...(type==="register"?{shop:f.name.trim()}:{code:f.code.toUpperCase().replace(/\s/g,"")})},"POST",null);
             await Vault.change(d=>{
                 d.auth=result;d.auto=false;
+                if(d.exchange)d.exchange.enabled=!!f.sync;
+                else if(f.sync)d.exchange=Exchange.initial();
                 if(d.bound!==login)d.base=null;
                 d.bound=login;
                 if(f.name)d.name=f.name.trim();
             },{mark:false});
             await connect();
-            go("account");
+            go("account");setTimeout(syncAll,100);
         },type==="register"?"Подтвердить регистрацию":"Войти");
 }
 async function connect() {
@@ -99,7 +102,7 @@ function backupPage(s,d) {
 function confirmImport(copy,revision) {
     const rev=Vault.data.rev;
     modal("Заменить магазин?",note(copy.name+" · товаров "+copy.store.products.length+" · чеков "+copy.store.receipts.length)+
-        note("Магазин на устройстве будет заменён. Настройки QR и автокопирование отключатся. Фото вернутся только из файла с фото.")+
+        note("Магазин на устройстве будет заменён. Синхронизация, QR и автокопирование отключатся. Фото вернутся только из файла с фото.")+
         button("Сначала скачать текущий магазин","export","","full")+mark("Подтверждаю замену данных","confirm"),async f=>{
             check(f.confirm&&rev===Vault.data.rev,"Проверьте данные и подтвердите замену заново");
             await Vault.restore(copy,revision);go("home");
