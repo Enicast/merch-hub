@@ -12,9 +12,22 @@ from wsgiref.simple_server import make_server, WSGIRequestHandler
 import merch
 class Quiet(WSGIRequestHandler):
     def log_message(self,*a): pass
-with TemporaryDirectory() as tmp, make_server("127.0.0.1",0,merch.create_app(Path(tmp)/"test.sqlite"),handler_class=Quiet) as http:
-    print(http.server_port,flush=True)
-    http.serve_forever()
+with TemporaryDirectory() as tmp:
+    app=merch.create_app(Path(tmp)/"test.sqlite")
+    lose=[False]
+    def handle(env,start):
+        if env["PATH_INFO"]=="/drop":
+            lose[0]=env["REQUEST_METHOD"]=="POST"
+            start("200 OK",[])
+            return [b""]
+        if lose[0] and env["PATH_INFO"].endswith("/snapshots/auto"):
+            app(env,lambda *a:None)
+            start("503 Unavailable",[("Content-Type","application/json")])
+            return [b"{}"]
+        return app(env,start)
+    with make_server("127.0.0.1",0,handle,handler_class=Quiet) as http:
+        print(http.server_port,flush=True)
+        http.serve_forever()
 `;
 const server=spawn(process.env.PYTHON||"python3",["-B","-u","-c",fixture],{cwd:"server",windowsHide:true,stdio:["ignore","pipe","inherit"]});
 const browsers=[],errors=[];
@@ -44,6 +57,7 @@ async function run(){
         };
         async function auth(login,code){
             await tap("more");await tap("account");await tap("auth",code?"login":"register");
+            assert.ok(await p.isChecked('[name="autoBackup"]'));
             await fill("login",login);
             if(code)await fill("code",code);else {await fill("name","Лист");await p.check('[name="saved"]');}
             await submit();
@@ -69,9 +83,17 @@ async function run(){
     await a.tap("newProduct");await a.fill("name","Кот");await a.fill("stock",10);await a.fill("price",150);
     if(process.env.DEMO)await a.p.setInputFiles("dialog input[type=file]",path.join(process.env.DEMO,"demo0.jpg"));
     await a.submit();
+    const copies=p=>p.evaluate(()=>Network.api(Network.snapshots(Vault.data)));
     await a.auth("cats");await a.sync();
+    await a.p.waitForFunction(()=>Vault.data.backed>0);
+    assert.equal((await copies(a.p)).revision,1);
+    await a.p.evaluate(()=>Vault.change(d=>{delete d.auth.shop;},{mark:false}));
+    await a.p.evaluate(()=>syncAll());
+    assert.ok(await a.p.evaluate(()=>Vault.data.auth.shop===Vault.data.exchange.shop));
     await a.tap("device");const code=await a.p.locator("#code").innerText();await a.tap("dismiss");
     await b.auth("cats",code);await b.sync();
+    await b.p.waitForFunction(()=>Vault.data.backed>0);
+    assert.equal((await copies(b.p)).revision,1);
     assert.equal(await b.p.evaluate(()=>store().products[0]?.stock),10);
     if(process.env.DEMO)assert.ok(await b.p.evaluate(()=>!!Vault.photo(store().products[0].id)));
     await a.context.setOffline(true);await b.context.setOffline(true);
@@ -84,17 +106,50 @@ async function run(){
     await b.tap("more");await b.tap("account");await b.tap("resolve");await b.tap("chooseOther");await b.sync();await a.sync();
     assert.equal(await a.p.evaluate(()=>store().products[0].price),180);
     assert.deepEqual(await a.p.evaluate(()=>Vault.data.exchange.conflicts),{});
+    await a.p.evaluate(()=>Vault.change(d=>{d.backed=Date.now()-70000;},{mark:false}));
+    await a.sync();
+    const snapshot=await a.p.evaluate(async()=>{
+        const path=Network.snapshots(Vault.data);
+        return Vault.validate((await Network.api(path+"/"+Vault.data.base)).snapshot).store;
+    });
+    assert.equal(snapshot.receipts.length,2);
+    assert.equal(snapshot.products[0].stock,6);
+    await a.tap("more");await a.tap("backups");await a.shot("ipad-autobackup");await a.tap("auto");
+    assert.equal(await a.p.evaluate(()=>Vault.data.autoBackup),false);
     await a.tap("more");await a.tap("account");await a.tap("newAccount");
     await a.p.locator("dialog button[type=submit]").click();
     await a.p.waitForFunction(()=>typeof Vault!=="undefined"&&Vault.data&&Vault.slot!=="main");
     assert.equal(await a.p.evaluate(()=>store().products.length),0);
     await a.auth("dogs");await a.sync();
     assert.equal(await a.p.evaluate(()=>store().receipts.length),0);
+    assert.equal((await copies(a.p)).revision,0);
+    await a.tap("exchange");await a.submit();
+    // Lose the response after the server commits. A retry must reuse that copy.
+    const drop=new URL("/drop",api).href;
+    await a.context.request.post(drop);
+    await a.p.evaluate(()=>Vault.change((d,s)=>{s.products.push({id:"badge",name:"Значок",stock:1,price:50});}));
+    await a.p.evaluate(()=>syncAll());
+    await a.p.waitForFunction(()=>Network.notice.includes("отложено"));
+    assert.deepEqual(await a.p.evaluate(()=>[Vault.data.autoBackup,Vault.data.dirty]),[true,true]);
+    assert.equal((await copies(a.p)).revision,1);
+    await a.context.request.get(drop);
+    await a.p.evaluate(()=>syncAll());
+    await a.p.waitForFunction(()=>Vault.data.backed>0);
+    assert.equal((await copies(a.p)).revision,1);
     await a.context.setOffline(true);
     await a.tap("accounts");await a.p.locator('[data-act="switchAccount"][data-k="main"]').click();
     await a.p.waitForFunction(()=>typeof Vault!=="undefined"&&Vault.data?.auth?.login==="cats");
     assert.equal(await a.p.evaluate(()=>store().receipts.length),2);
+    assert.equal(await a.p.evaluate(()=>Vault.data.autoBackup),false);
+    // Upgrade the two legacy forms of auto=false, without contacting the server.
+    for(const [base,expected] of [[1,false],[null,true]]){
+        await a.p.evaluate(base=>Vault.change(d=>{
+            delete d.autoBackup;d.auto=false;d.base=base;d.backed=base?1:0;
+        },{mark:false}),base);
+        await a.p.reload();await a.p.waitForFunction(()=>cacheReady);
+        assert.equal(await a.p.evaluate(()=>Vault.data.autoBackup),expected);
+    }
     assert.deepEqual(errors,[]);
-    console.log("iPad + desktop: device code, photos, two offline sales, price conflict, account isolation and offline switch OK");
+    console.log("iPad + desktop: device code, photos, two offline sales, price conflict, automatic backups, opt-out and offline account switch OK");
 }
 run().catch(e=>{console.error(e);console.error(errors);process.exitCode=1;}).finally(async()=>{for(const b of browsers)await b.close();server.kill();});

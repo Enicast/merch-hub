@@ -13,7 +13,7 @@ const nameField=(value="",label="Название")=>field(label,"name",value,"t
 const balance=h=>sum(h.balances||[],r=>r.quantity);
 const pages=[["home","Главная"],["products","Каталог"],["shelves","Полки"],["markets","Маркеты"],["more","Ещё"]];
 let screen="home",mid="",sid="",pid="",low=false,search="",tags=[],allTags=false,zone="",mainDate=date(),
-    offline=false,cacheReady=false,upgrade=false,busy=false,networkWarning=false,confirming=null,backedAt=0;
+    offline=false,cacheReady=false,upgrade=false,busy=false,networkWarning=false,confirming=null;
 const navFor=()=>({detail:"products",shelf:"shelves",supplies:"shelves",market:"markets",sell:mid?"markets":"products",
     team:"markets",results:"markets",sketch:"markets",inventory:"markets",checks:"markets",account:"more",backups:"more",
     history:"more",settings:"more",production:"more",archive:"more"})[screen]||screen;
@@ -101,6 +101,10 @@ async function syncAll() {
     offline=!navigator.onLine;
     let failed=false,updated=false;
     if(!offline) {
+        if(d.auth&&!d.auth.shop&&!busy&&!el("sheet").open){
+            try{await connect();updated=true;}
+            catch(e){if(!e.code)failed=true;}
+        }
         if(d.auth)for(const m of active(d.store).filter(m=>m.webTeam)) {
             const rev=Vault.data.rev;
             try {await Network.sync(m.id,false);}
@@ -108,11 +112,9 @@ async function syncAll() {
             updated=updated||rev!==Vault.data.rev;
         }
         if(!busy&&!el("sheet").open)updated=await Exchange.run()||updated;
-        const now=Date.now();
-        if(d.auto&&d.auth&&d.dirty&&d.base!=null&&now-backedAt>=65000) {
-            backedAt=now;
-            try{await Network.backup(d.base);}catch(e){if(!e.code)failed=true;}
-            updated=true;
+        if(!busy&&!el("sheet").open){
+            try{updated=await Network.autoBackup()||updated;}
+            catch(e){if(!e.code)failed=true;updated=true;}
         }
     }
     networkWarning=failed;

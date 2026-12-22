@@ -22,6 +22,20 @@ public class ShopWireTest {
                 .put("receipts",new JSONArray()).put("shelves",new JSONArray()).put("supplies",new JSONArray());
     }
 
+    @Test public void backupWithoutSyncKeepsCartsAndTeamOnDevice() throws Exception {
+        JSONObject source=shop().put("cart",new JSONObject().put("name","draft"));
+        JSONObject market=source.getJSONArray("markets").getJSONObject(0);
+        market.put("webTeam",new JSONObject().put("pending",new JSONArray())).put("syncOwner","other");
+        market.put("cart",new JSONObject().put("name","draft"));
+        JSONObject copy=ShopWire.backup(source,"Коты").getJSONObject("doc");
+        assertEquals("Коты",copy.getString("name"));
+        assertEquals(7,copy.getJSONObject("store").getJSONArray("products").getJSONObject(0).getInt("stock"));
+        for(String key:new String[]{"local.png","private","syncOwner","cart","webTeam","teamSeq","teamId"})
+            assertFalse(copy.toString().contains(key));
+        assertTrue(market.has("webTeam"));
+        assertTrue(source.has("cart"));
+    }
+
     @Test public void teamQueueAndPathsStayOnThisPhone() throws Exception {
         JSONObject source=shop();
         JSONObject wire=ShopWire.send(source,"Коты","replica",PHOTOS);

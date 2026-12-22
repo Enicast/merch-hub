@@ -29,7 +29,7 @@ final class CloudScreen extends StoreUi {
     private final LinearLayout page;
     private final TextView message;
     private boolean busy;
-    private boolean enableSync;
+    private boolean enableSync,enableBackup;
 
     CloudScreen(MainActivity a) {
         super(a);
@@ -45,6 +45,7 @@ final class CloudScreen extends StoreUi {
         if (!session.present()) login();
         else {
             page.addView(link("Обновить",this::reload));
+            a.exchange.backupControls(page);
             page.post(this::reload);
         }
         return scroll(page);
@@ -74,7 +75,8 @@ final class CloudScreen extends StoreUi {
                     try {
                         session.save(result.getString("token"));
                         Profiles.bind(a,result.getString("login"));
-                        a.ledger().edit().putBoolean("sync",enableSync).apply();
+                        a.ledger().edit().putBoolean("sync",enableSync)
+                                .putBoolean("autoBackup",enableBackup).apply();
                         a.getSharedPreferences("profile",0).edit().putString("login",result.getString("login")).apply();
                     } catch (Exception problem) {
                         session.clear();
@@ -168,6 +170,11 @@ final class CloudScreen extends StoreUi {
         sync.setTextColor(INK);
         sync.setChecked(a.ledger().getBoolean("sync",true));
         page.addView(sync);
+        android.widget.CheckBox backup=new android.widget.CheckBox(a);
+        backup.setText("Автоматически сохранять резервные копии на сервере");
+        backup.setTextColor(INK);
+        backup.setChecked(a.exchange.autoEnabled());
+        page.addView(backup);
         gap(page,14);
         page.addView(button(signup ? "Продолжить" : recover ? "Восстановить доступ" : "Войти",true,() -> {
             if (busy) return;
@@ -175,6 +182,7 @@ final class CloudScreen extends StoreUi {
             if (!name.matches("[a-zа-яё0-9._-]{3,40}")) {toast("Логин от 3 до 40 букв, цифр, точек, дефисов и подчёркиваний");return;}
             if(!Profiles.accepts(a,name)){toast("Выберите нужный аккаунт или добавьте новый в «Мой аккаунт»");return;}
             enableSync=sync.isChecked();
+            enableBackup=backup.isChecked();
             String value=field.getText().toString().trim();
             if (signup && (value.isEmpty() || value.length()>64)) {toast("Название от 1 до 64 знаков");return;}
             if (!signup) {
@@ -193,7 +201,7 @@ final class CloudScreen extends StoreUi {
         if (!signup && !recover)
             page.addView(link("Нет доступа к старому телефону",() -> form("recover",login.getText().toString())),size(FULL,FIT));
         gap(page,12);
-        page.addView(text("Синхронизация передаёт участникам магазина данные, включая фото, чеки, расходы и контакты. Реквизиты QR и профиль остаются на телефоне.",14,MUTED,false));
+        page.addView(text("При обмене и копировании участникам магазина доступны чеки, расходы и контакты. Фото передаются только при синхронизации. Реквизиты QR и профиль остаются на телефоне.",14,MUTED,false));
     }
 
     private void recovery(String path,JSONObject body) {
@@ -232,7 +240,7 @@ final class CloudScreen extends StoreUi {
         message.setText(String.format(Locale.ROOT,"Выполнен вход · %s",login));
         Profiles.bind(a,login);
         a.exchange.controls(page,me);
-        section(page,"Резервные копии",null,null);
+        a.exchange.backupControls(page);
         LinearLayout shops=group();
         JSONArray list=me.optJSONArray("shops");
         for (int i=0;list!=null && i<list.length();i++) {
@@ -242,7 +250,6 @@ final class CloudScreen extends StoreUi {
         }
         page.addView(shops);
         gap(page,8);
-        page.addView(text("Резервные копии хранятся отдельно от синхронизации, без фотографий.",14,MUTED,false));
         section(page,"Устройства","Обновить",this::reload);
         LinearLayout devices=group();
         JSONArray all=me.optJSONArray("devices");

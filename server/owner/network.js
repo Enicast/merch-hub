@@ -2,7 +2,7 @@
 const Network = (() => {
     const base=new URL("../",location.href), rooms=new Map(),jobs=new Map();
     const errors={changed_choice:"Запись уже изменилась. Снова откройте сверку",invalid_sync:"Нужно проверить данные магазина",outdated_replica:"Обмен приостановлен. Проверьте копию на устройстве",invalid_login:"Проверьте логин",invalid_code:"Проверьте одноразовый код и логин",login_required:"Войдите заново",
-        login_taken:"Логин занят",invalid_recovery:"Проверьте резервный код",stale_revision:"На сервере есть другая версия. Автокопирование остановлено",
+        login_taken:"Логин занят",invalid_recovery:"Проверьте резервный код",stale_revision:"Версия на сервере изменилась. Обновите список копий",
         helpers_active:"Попросите помощников отправить чеки и завершить смены",ended:"Общая смена закрыта",
         too_large:"Копия больше 8 МБ. Сохраните файл",invalid_market:"Проверьте состав маркета",invalid_image:"Проверьте фотографии",
         not_found:"Маркет недоступен этому аккаунту",invalid_text:"Проверьте заполненные поля",rate_limit:"Повторите позже"};
@@ -163,7 +163,7 @@ const Network = (() => {
     }
     const snapshots=d=>"shops/"+d.auth.shop+"/snapshots";
     let uploading=false,notice="";
-    async function backup(baseVersion,auto=false) {
+    async function backup(baseVersion) {
         Desk.requireValue(!uploading,"Копия уже отправляется");
         const d=Vault.data;
         Desk.requireValue(d.auth&&d.auth.shop&&d.bound===d.auth.login,"Подключите магазин к аккаунту");
@@ -174,14 +174,39 @@ const Network = (() => {
                 if(next.auth?.shop!==d.auth.shop)return false;
                 next.base=result.revision;next.backed=Date.now();
                 if(next.rev===d.rev)next.dirty=false;
-                if(auto)next.auto=true;
             },{mark:false});
             notice="";
         }catch(e){
             notice=e.message;
-            if(e.code==="stale_revision")await Vault.change(x=>{x.auto=false;},{mark:false});
             throw e;
         }finally{uploading=false;}
     }
-    return {api,team,open,sync,end,rooms,snapshots,base,backup,get notice(){return notice;}};
+    async function autoBackup() {
+        const d=Vault.data,e=d.exchange;
+        if(uploading||!d.autoBackup||!d.auth?.shop||d.bound!==d.auth.login)return false;
+        const now=Date.now(),elapsed=now-(d.backed||0);
+        if(elapsed>=0&&elapsed<65000)return false;
+        const revision=e?.enabled?e.revision:0;
+        if(e?.enabled&&(!revision||e.dirty||e.seq!==e.seen||e.shop!==d.auth.shop))return false;
+        if(d.autoRevision===revision&&(revision||!d.dirty))return false;
+        uploading=true;
+        try {
+            const result=await api(snapshots(d)+"/auto",revision?{revision}:{doc:Exchange.backupDoc(d)});
+            const saved=await Vault.change(next=>{
+                // A late response cannot clear newer edits, a restore or a different login.
+                if(next.rev!==d.rev||!next.autoBackup||next.auth?.shop!==d.auth.shop)return false;
+                next.autoRevision=revision;
+                if(!result.empty){
+                    next.base=result.revision;next.backed=Date.now();
+                }
+                next.dirty=false;
+            },{mark:false});
+            notice="";
+            return saved;
+        }catch(e){
+            notice="Автокопирование отложено. "+e.message;
+            throw e;
+        }finally{uploading=false;}
+    }
+    return {api,team,open,sync,end,rooms,snapshots,base,backup,autoBackup,get notice(){return notice;}};
 })();

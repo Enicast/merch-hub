@@ -26,7 +26,9 @@ function settingsPage(s,d) {
 }
 function accountPage(s,d) {
     return head("Мой аккаунт","more")+Exchange.panel(d)+(d.auth?
-        box(line("Логин",d.auth.login)+row("plus","Добавить устройство","Выдать код на 5 минут","device")+
+        box(line("Логин",d.auth.login)+
+            (!d.auth.shop?row("store","Подключить магазин","Выбрать для обмена и копирования","chooseShop"):"")+
+            row("plus","Добавить устройство","Выдать код на 5 минут","device")+
             row("team","Устройства","Просмотр и отключение","devices")+row("cloud","Резервные копии","","backups")+
             row("history","Войти заново","Если срок сеанса истёк","auth","login")+
             row("team","Восстановить доступ","По резервному коду","auth","recover"))+
@@ -51,7 +53,8 @@ function authForm(type) {
     modal(({login:"Вход",register:"Создать аккаунт",recover:"Восстановить доступ"})[type],
         field("Логин","login",d.bound||"","text",'required minlength="3" maxlength="40" autocapitalize="none" autocorrect="off"')+
         (type==="register"?nameField(d.name,"Название магазина"):field(secret?"Старый резервный код":"Код устройства","code","","text",'required autocomplete="off"'))+
-        mark("Синхронизировать магазин и фото с моими устройствами через сервер","sync",d.exchange?.enabled??true)+note("Общие данные магазина, в том числе выручка и контакты, будут доступны его участникам. Профиль и реквизиты QR останутся здесь.")+
+        mark("Синхронизировать магазин и фото с моими устройствами через сервер","sync",d.exchange?.enabled??true)+
+        mark("Автоматически сохранять резервные копии на сервере","autoBackup",d.autoBackup)+note("Общие данные магазина, в том числе выручка и контакты, будут доступны его участникам. Профиль и реквизиты QR останутся здесь.")+
         (secret?(type==="recover"?note("Остальные устройства и помощники будут отключены. Старый код перестанет действовать."):"")+
             note("Запишите новый резервный код отдельно от телефона. Он нужен для восстановления доступа.")+
             '<div class="code" id="code">'+secret+'</div>'+link("Скопировать код","copyCode")+mark("Я сохранил код","saved"):""),async f=>{
@@ -63,25 +66,29 @@ function authForm(type) {
             const result=await Network.api(type,{login,device:iosBrowser()||navigator.standalone?"Мерч-хаб iOS":"Мерч-хаб Web",...(secret?{recovery:secret}:{}),
                 ...(type==="register"?{shop:f.name.trim()}:{code:f.code.toUpperCase().replace(/\s/g,"")})},"POST",null);
             await Vault.change(d=>{
-                d.auth=result;d.auto=false;
+                d.backupShop=d.auth?.shop||d.backupShop||d.exchange?.shop;
+                d.auth=result;d.autoBackup=!!f.autoBackup;
                 if(d.exchange)d.exchange.enabled=!!f.sync;
                 else if(f.sync)d.exchange=Exchange.initial();
                 if(d.bound!==login)d.base=null;
                 d.bound=login;
                 if(f.name)d.name=f.name.trim();
             },{mark:false});
-            await connect();
+            try{await connect();}catch(e){toast(e.message);}
             go("account");setTimeout(syncAll,100);
         },type==="register"?"Подтвердить регистрацию":"Войти");
 }
-async function connect() {
-    const auth=Vault.data.auth;
+async function connect(choice="") {
+    const {auth,exchange,backupShop}=Vault.data;
     const me=await Network.api("me");
-    const shop=me.shops.find(x=>x.id===auth.shop)||me.shops[0];
-    check(shop,"К этому аккаунту не привязан магазин");
+    const key=auth.shop||exchange?.shop||backupShop||choice;
+    // Never pick a destination by list order when several shops are available.
+    const shop=key?me.shops.find(x=>x.id===key):me.shops.length===1?me.shops[0]:null;
+    check(shop,"Выберите магазин в разделе «Мой аккаунт»");
     if(auth.shop!==shop.id)await Vault.change(d=>{
-        check(d.auth?.login===me.login,"Изменился аккаунт");
-        d.auth.shop=shop.id;
+        check(d.auth?.token===auth.token&&d.auth.login===me.login,"Изменился аккаунт");
+        if(d.auth.shop)return false;
+        d.auth.shop=shop.id;d.backupShop=shop.id;
     },{mark:false});
     return me;
 }
@@ -91,12 +98,12 @@ function backupPage(s,d) {
             row("history","Восстановить из файла","Копия магазина или JSON с Android","import"))+
         section("Сервер")+(d.auth?box(row("cloud","Сохранить на сервер","Без фото, реквизитов QR и профиля","upload")+
             row("history","Восстановить версию","До 20 последних копий","versions")+
-            row("settings","Автокопирование на сервер",d.auto?"Включено · отключить":"Выключено · настроить","auto")+
-            note(d.backed?"Сохранено "+day(d.backed)+" · "+clock(d.backed):"Копий с этого телефона пока нет")):
+            row("settings","Автокопирование на сервер",d.autoBackup?"Включено · отключить":"Выключено · включить","auto")+
+            note(d.backed?"Сохранено "+day(d.backed)+" · "+clock(d.backed):"Копий с этого устройства пока нет")):
             box(row("team","Войти или зарегистрироваться","Устройства и облачные копии","account")))+
         (Network.notice?note(Network.notice):"")+
         note("iOS может удалить локальные данные. Храните свежую копию в «Файлах» или на другом устройстве. Файл содержит открытые данные магазина.")+
-        note("Серверные копии доступны участникам магазина. Они не объединяют каталоги. Автокопирование работает при открытом приложении и наличии сети.")+
+        note("Копии без фото доступны участникам магазина. При открытом приложении и наличии сети изменения сохраняются примерно раз в минуту. Если обмен приостановлен, копируется магазин с этого устройства.")+
         note("До завершения обмена не удаляйте приложение и не очищайте данные сайта.");
 }
 function confirmImport(copy,revision) {
@@ -164,14 +171,24 @@ async function profileAction(a,k,x) {
                 for(const m of active(s))if(m.webTeam)m.webTeam.recipientDirty=true;
             }));break;
     case "auth":authForm(k);break;
-    case "logout":ask("Выйти из аккаунта?","Данные на этом телефоне останутся. Автокопирование отключится.",async()=>{
+    case "logout":ask("Выйти из аккаунта?","Данные на этом телефоне останутся. Автокопирование приостановится до входа.",async()=>{
         check(!active(s).some(m=>m.teamId),"Завершите совместную работу");
         try{await Network.api("devices/"+d.auth.device,null,"DELETE");}catch(e){if(e.code!=="login_required")throw e;}
-        await Vault.change(x=>{x.auth=null;x.auto=false;},{mark:false});
+        await Vault.change(x=>{x.auth=null;},{mark:false});
     });break;
     case "device":codeModal("Добавить устройство",(await Network.api("code",{})).code);break;
     case "copyCode":case "copyLink":await navigator.clipboard.writeText(a==="copyCode"?el("code").textContent:helperURL);toast("Скопировано");break;
     case "revoke":await Network.api("code",null,"DELETE");hide();toast("Код отозван");break;
+    case "chooseShop":{
+        const me=await Network.api("me");
+        const key=d.exchange?.shop||d.backupShop;
+        const shops=me.shops.filter(x=>!key||key===x.id);
+        check(shops.length,"Нет доступа к магазину");
+        modal("Подключить магазин",note("Участникам выбранного магазина будут доступны данные при синхронизации и копировании.")+
+            box(shops.map(x=>row("store",x.name,"Подключить","bindShop",x.id)).join("")));
+        break;
+    }
+    case "bindShop":await connect(k);hide();render();setTimeout(syncAll,100);break;
     case "devices":{
         const me=await connect();
         modal("Устройства",me.devices.map(r=>me.device===r.id?line(r.name,"Это устройство"):
@@ -186,16 +203,20 @@ async function profileAction(a,k,x) {
             const raw=JSON.parse(await f.file.text());
             confirmImport(Vault.validate(raw.snapshot||raw),null);
         },"Проверить");break;
-    case "auto":case "upload":case "versions":{
-        if(a==="auto"&&d.auto){await Vault.change(d=>{d.auto=false;},{mark:false});render();break;}
+    case "auto":{
+        await Vault.change(x=>{x.autoBackup=!x.autoBackup;},{mark:false});
+        render();
+        if(Vault.data.autoBackup)setTimeout(syncAll,100);
+        break;
+    }
+    case "upload":case "versions":{
         await connect();
         const known=await Network.api(Network.snapshots(Vault.data));
         if(a==="versions")modal("Версии магазина",known.versions.map(v=>row("cloud","№ "+v.revision+" · "+day(v.created*1000),
             clock(v.created*1000)+" · "+Math.ceil(v.bytes/1024)+" КБ","restore",String(v.revision))).join("")||note("Пока нет копий"));
-        else ask(a==="auto"?"Включить автокопирование?":"Сохранить копию?",(known.revision&&known.revision!==d.base?"На сервере есть другая версия. ":"")+
-            "Копия № "+(known.revision+1)+" будет доступна участникам магазина. Фото, профиль и реквизиты QR останутся на устройстве. "+
-            (a==="auto"?"Изменения будут отправляться при открытом приложении примерно раз в минуту.":""),
-            async()=>{await Network.backup(known.revision,a==="auto");return "Копия сохранена";},"Сохранить");
+        else ask("Сохранить копию?",(known.revision&&known.revision!==d.base?"На сервере есть другая версия. ":"")+
+            "Копия № "+(known.revision+1)+" будет доступна участникам магазина. Фото, профиль и реквизиты QR останутся на устройстве.",
+            async()=>{await Network.backup(known.revision);return "Копия сохранена";},"Сохранить");
         break;
     }
     case "restore":{

@@ -142,6 +142,46 @@ class ApiTest(unittest.TestCase):
         self.request("DELETE", "/code", token=token)
         self.signin({**new, "login":"alex"}, 401)
 
+    def test_automatic_snapshot_of_merged_revision(self):
+        token = self.signin(self.first)["token"]
+        peer = self.signin(provision(self.db, "vera", existing=self.shop))["token"]
+        other = self.signin(provision(self.db, "bob", "Other"))["token"]
+        path = self.path + "/auto"
+        sync = "/shops/" + self.shop + "/sync"
+        doc = {"name": "Кот", "store": {"products": [{"id": "p", "name": "Кот", "stock": 5}]}}
+        request = {"replica": "a"*32, "seq": 1, "seen": 0, "doc": doc}
+        rev = self.request("POST", sync, request, token)["revision"]
+        self.request("POST", path, {"revision": rev}, status=401)
+        self.request("POST", path, {"revision": rev}, other, 404)
+        self.request("GET", path, token=token, status=405)
+        self.request("POST", path, {"revision": True}, token, 400)
+        for actor in (token, peer, token):
+            self.assertEqual(1, self.request("POST", path, {"revision": rev}, actor)["revision"])
+        doc["store"]["products"][0]["stock"] = 3
+        new = self.request("POST", sync, dict(request, seq=2, seen=1), token)["revision"]
+        self.request("POST", path, {"revision": rev}, token, 409)
+        self.assertEqual(2, self.request("POST", path, {"revision": new}, peer)["revision"])
+        for version, stock in (("1", 5), ("2", 3)):
+            copy = self.request("GET", self.path+"/"+version, token=peer)["snapshot"]
+            self.assertEqual(stock, copy["store"]["products"][0]["stock"])
+            self.assertEqual(1, copy["format"])
+
+    def test_automatic_local_copy_is_separate_from_sync(self):
+        token = self.signin(self.first)["token"]
+        path = self.path + "/auto"
+        doc = {"name": "Кот", "store": {}}
+        self.assertTrue(self.request("POST", path, {"doc": doc}, token)["empty"])
+        doc["store"]["products"] = [{"id": "p", "name": "Кот", "stock": 5, "imageKey": "a"*64}]
+        doc["store"]["markets"] = [{"id": "m", "date": "2026-10-11", "syncOwner": "device"}]
+        for field in ("token", "recipient", "profile", "webTeam", "photoFile"):
+            self.request("POST", path, {"doc": dict(doc, store={field: "secret"})}, token, 400)
+        for _ in range(2):
+            self.assertEqual(1, self.request("POST", path, {"doc": doc}, token)["revision"])
+        copy = self.request("GET", self.path+"/1", token=token)["snapshot"]["store"]
+        self.assertNotIn("imageKey", copy["products"][0])
+        self.assertNotIn("syncOwner", copy["markets"][0])
+        self.assertEqual(0, self.request("GET", "/shops/"+self.shop+"/sync", token=token)["revision"])
+
     def test_isolation_and_shared_access(self):
         token = self.signin(self.first)["token"]
         other = self.signin(provision(self.db, "bob", "Other"))["token"]

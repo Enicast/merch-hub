@@ -23,6 +23,9 @@ final class ShopWire {
             for(int i=0;i<rows.length();i++) strip(rows.get(i));
         }
     }
+    static JSONObject backup(JSONObject source,String name) throws Exception {
+        return new JSONObject().put("doc",send(source,name,null,null));
+    }
     static JSONObject send(JSONObject source,String name,String replica,Images images) throws Exception {
         JSONObject store=new JSONObject(source.toString());
         store.remove("cart");
@@ -31,13 +34,14 @@ final class ShopWire {
             JSONObject p=products.getJSONObject(i);
             String file=p.optString("photoFile");
             p.remove("imageKey");
-            if (!file.isEmpty())p.put("imageKey",images.send(file));
+            if (images!=null&&!file.isEmpty())p.put("imageKey",images.send(file));
         }
         strip(store);
         JSONArray markets=store.optJSONArray("markets");
         for (int i=0;markets!=null && i<markets.length();i++) {
             JSONObject m=markets.getJSONObject(i);
-            if(m.has("teamId"))m.put("syncOwner",replica);
+            if(replica==null)m.remove("syncOwner");
+            else if(m.has("teamId"))m.put("syncOwner",replica);
             else if(replica.equals(m.optString("syncOwner")))m.remove("syncOwner");
             for(String key:LOCAL)m.remove(key);
         }

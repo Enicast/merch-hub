@@ -10,18 +10,22 @@ const Exchange=(()=>{
         return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
     }
     const known=new Map();
-    async function prepare(d,url) {
+    function documentForServer(d,withImages) {
         const s=JSON.parse(JSON.stringify(d.store,(key,value)=>key==="photoFile"?undefined:value));
         delete s.cart;
         for(const m of s.markets){
-            if(m.teamId)m.syncOwner=d.exchange.replica;
+            if(!withImages)delete m.syncOwner;
+            else if(m.teamId)m.syncOwner=d.exchange.replica;
             else if(m.syncOwner===d.exchange.replica)delete m.syncOwner;
             for(const k of local)delete m[k];
         }
-        const keys={};
-        for(const p of s.products) {
+        for(const p of s.products)delete p.imageKey;
+        return {name:d.name,store:s};
+    }
+    async function prepare(d,url) {
+        const doc=documentForServer(d,true),keys={};
+        for(const p of doc.store.products) {
             const src=Vault.photo(p.id);
-            delete p.imageKey;
             if(!src)continue;
             const prev=known.get(p.id);
             const jpeg=src.split(",")[1];
@@ -30,7 +34,7 @@ const Exchange=(()=>{
             known.set(p.id,{src,key});
             p.imageKey=keys[p.id]=key;
         }
-        return {doc:{name:d.name,store:s},keys};
+        return {doc,keys};
     }
     async function receive(result,d,keys,url) {
         const copy=Vault.validate({format:1,...result.doc});
@@ -136,7 +140,7 @@ const Exchange=(()=>{
             const enabled=d.exchange?.enabled;
             ask(enabled?"Приостановить обмен?":"Синхронизировать магазин?",
                 "Товары, фото, остатки, продажи, расходы и контакты доступны участникам этого магазина. Открытый чек и реквизиты остаются здесь. Обмен идёт при открытом приложении. "+
-                (enabled?"Изменения накопятся на этом устройстве.":"Изменения разных устройств объединятся. При расхождениях вы увидите оба значения."),
+                (enabled?(d.autoBackup?"Автокопирование на сервер продолжится. Его можно выключить в резервных копиях.":"Изменения накопятся на этом устройстве."):"Изменения разных устройств объединятся. При расхождениях вы увидите оба значения."),
                 async()=>{await Vault.change(x=>{x.exchange??=initial();x.exchange.enabled=!enabled;},{mark:false});
                     error="";setTimeout(syncAll,100);},enabled?"Приостановить":"Включить");
             break;
@@ -168,5 +172,5 @@ const Exchange=(()=>{
         }
         return true;
     }
-    return {action,panel,status,initial,run};
+    return {action,panel,status,initial,run,backupDoc:d=>documentForServer(d,false)};
 })();

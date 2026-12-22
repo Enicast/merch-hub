@@ -32,7 +32,7 @@ const Vault = (() => {
         });
     }
     function initial() {
-        return {schema:1,rev:0,name:"Мой магазин",store:Book.blank(),theme:"auto",profile:"",dirty:false};
+        return {schema:1,rev:0,name:"Мой магазин",store:Book.blank(),theme:"auto",profile:"",dirty:false,autoBackup:true};
     }
     function tx(db,mode) {
         try{return db.transaction(["ledger","photos"],mode,{durability:"strict"});}
@@ -48,6 +48,13 @@ const Vault = (() => {
                 t.oncomplete=()=>{
                     if(head.result&&head.result.schema!==1)return reject(Error("Обновите приложение для чтения магазина"));
                     data=head.result||initial();
+                    // Older sign-ins always wrote auto=false. A previously enabled
+                    // backup required a saved base. Preserve opt-outs and local-only shops.
+                    if(data.autoBackup===undefined){
+                        data.autoBackup=data.auto===true||(!data.bound&&!data.auth)||
+                            (!!data.exchange?.enabled&&data.base==null&&!data.backed);
+                        delete data.auto;
+                    }
                     photos=Object.fromEntries(keys.result.map((key,i)=>[key,values.result[i]]));
                     resolve();
                 };
@@ -173,7 +180,7 @@ const Vault = (() => {
             check(!outstanding(d.store),"Есть открытая смена или чек. Сначала завершите работу");
             for(const m of copy.store.markets) if(m.webTeam)check(d.auth?.login===m.webTeam.login,
                 "Для восстановления общей кассы войдите в аккаунт автора");
-            d.name=copy.name;d.store=copy.store;d.auto=false;delete d.exchange;
+            d.name=copy.name;d.store=copy.store;d.autoBackup=false;delete d.autoRevision;delete d.exchange;
             d.dirty=base==null;d.base=base??null;
             d.transfer=null;d.backed=0;
             for(const m of d.store.markets)if(m.webTeam)m.webTeam.recipientDirty=true;

@@ -203,24 +203,59 @@ def rows(db, sql, *args):
     return [dict(row) for row in db.execute(sql, args)]
 
 
+def automatic_snapshot(db, shop, data):
+    # A synced client only names the committed revision. Never trust a stale
+    # replica's copy of the merged shop or update the sync cursor here.
+    if set(data) == {"revision"} and type(data["revision"]) is int and data["revision"] > 0:
+        row = db.execute("SELECT state FROM shop_heads WHERE shop=? AND revision=?",
+                         (shop, data["revision"])).fetchone()
+        if row is None:
+            raise Problem(409, "stale_revision")
+        doc = shop_sync.unpack(row[0])["doc"]
+    elif set(data) == {"doc"}:
+        doc = data["doc"]
+        try:
+            shop_sync.validate(doc)
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+            raise Problem(400, "invalid_store") from e
+    else:
+        raise Problem(400, "invalid_snapshot")
+    store = doc["store"]
+    for product in store["products"]:
+        product.pop("imageKey", None)
+    for market in store["markets"]:
+        market.pop("syncOwner", None)
+    return {"format": 1, **doc}
+
+
 def snapshots(db, user, shop, method, version, data, now):
     if not db.execute("SELECT 1 FROM members WHERE shop=? AND account=?", (shop, user)).fetchone():
         raise Problem(404, "shop_not_found")
     known = rows(db, """SELECT revision,created,actor,length(payload) AS bytes
                          FROM snapshots WHERE shop=? ORDER BY revision DESC""", shop)
     latest = known[0]["revision"] if known else 0
-    if method == "GET" and not version:
+    automatic = version == "auto"
+    if automatic:
+        if method != "POST":
+            raise Problem(405, "invalid_method")
+        snapshot = automatic_snapshot(db, shop, data)
+        store = snapshot["store"]
+        if not any(store[k] for k in shop_sync.SECTIONS) and not store.get("parked"):
+            return {"empty": True}
+        base, request = latest, uuid.uuid4().hex
+    elif method == "GET" and not version:
         return {"revision": latest, "versions": known}
-    if method == "GET":
+    elif method == "GET":
         record = db.execute("SELECT payload FROM snapshots WHERE shop=? AND revision=?",
                             (shop, int(version))).fetchone()
         if record is None:
             raise Problem(404, "version_not_found")
         return {"revision": int(version), "snapshot": json.loads(record[0])}
-    if method != "PUT" or version:
+    elif method == "PUT" and not version:
+        base, snapshot = data.get("base"), data.get("snapshot")
+        request = text(data.get("requestId"))
+    else:
         raise Problem(405, "invalid_method")
-    base, snapshot = data.get("base"), data.get("snapshot")
-    request = text(data.get("requestId"))
     if type(base) is not int or base < 0 or not isinstance(snapshot, dict):
         raise Problem(400, "invalid_snapshot")
     if set(snapshot) != {"format", "name", "store"} or snapshot["format"] != 1:
@@ -232,6 +267,12 @@ def snapshots(db, user, shop, method, version, data, now):
     if set(store) & {"devices", "accounts", "sessions", "token", "members", "codes", "profile"}:
         raise Problem(400, "private_fields")
     payload = encode(snapshot)
+    # This runs inside BEGIN IMMEDIATE. Racing devices and lost responses
+    # must not rotate identical snapshots out of the 20-version history.
+    if automatic and latest and db.execute(
+            "SELECT 1 FROM snapshots WHERE shop=? AND revision=? AND payload=?",
+            (shop, latest, payload)).fetchone():
+        return {"revision": latest}
     previous = db.execute("SELECT actor,revision,payload FROM snapshots WHERE shop=? AND request=?",
                           (shop, request)).fetchone()
     if previous is not None:
@@ -288,7 +329,7 @@ def dispatch(db, method, path, auth, data, now):
     sync = re.fullmatch(r"/shops/([a-f0-9]{32})/sync(?:/photos/([a-f0-9]{64}))?", path)
     if sync:
         return shop_sync.serve(db,actor,sync[1],method,sync[2],data,now)
-    match = re.fullmatch(r"/shops/([a-f0-9]{32})/snapshots(?:/([1-9][0-9]{0,16}))?", path)
+    match = re.fullmatch(r"/shops/([a-f0-9]{32})/snapshots(?:/(auto|[1-9][0-9]{0,16}))?", path)
     if match:
         return snapshots(db, user, match[1], method, match[2], data, now)
     raise Problem(404, "not_found")

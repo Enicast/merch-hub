@@ -29,10 +29,41 @@ final class ShopExchange extends StoreUi {
     private final Handler timer=new Handler(Looper.getMainLooper());
     private boolean running,busy;
     private String error="";
-    private TextView label;
+    private TextView label,backupLabel;
+    private boolean copying;
+    private String backupError="";
 
     ShopExchange(MainActivity a) {super(a);db=a.ledger();}
     private boolean enabled(){return db.getBoolean("sync",false);}
+    boolean autoEnabled(){
+        // Preserve the local-only choice of profiles created before auto-backup.
+        return db.getBoolean("autoBackup",db.getBoolean("sync",!db.contains("bound")));
+    }
+    private String backupStatus(){
+        if(!autoEnabled())return "Автокопирование выключено";
+        if(copying)return "Сохраняем копию…";
+        if(!backupError.isEmpty())return backupError;
+        long at=db.getLong("backupAt",0);
+        if(at==0)return "Первая копия появится после добавления данных и подключения к сети";
+        return "Сохранено · "+DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(at));
+    }
+    void backupControls(LinearLayout page){
+        section(page,"Резервные копии",null,null);
+        android.widget.CheckBox box=new android.widget.CheckBox(a);
+        box.setText("Автоматически сохранять на сервере");
+        box.setTextColor(INK);
+        box.setChecked(autoEnabled());
+        box.setOnCheckedChangeListener((v,on)->{
+            db.edit().putBoolean("autoBackup",on).apply();
+            backupError="";update();
+            if(on)start();
+        });
+        page.addView(box);
+        backupLabel=text(backupStatus(),14,INK,true);
+        page.addView(backupLabel);
+        page.addView(text("При открытом приложении и наличии сети изменения сохраняются примерно раз в минуту. Копии без фото доступны участникам магазина. При остановке обмена копируется магазин с этого телефона.",14,MUTED,false));
+        gap(page,10);
+    }
     private JSONObject conflicts(){
         try{return new JSONObject(db.getString("conflicts","{}"));}
         catch(Exception invalid){return new JSONObject();}
@@ -60,11 +91,16 @@ final class ShopExchange extends StoreUi {
             if(enabled()&&bound.isEmpty()&&shops.length()==1)db.edit().putString("syncShop",key).apply();
             boolean on=enabled()&&key.equals(db.getString("syncShop",""));
             entry(box,"updates",BLUE,on?"Приостановить":"Включить обмен",name,()->{
-                if(on){db.edit().putBoolean("sync",false).apply();a.showPage("cloud");return;}
+                if(on){
+                    boolean copy=autoEnabled();
+                    db.edit().putBoolean("autoBackup",copy).putBoolean("sync",false).apply();
+                    if(copy)toast("Автокопирование на сервер продолжится");
+                    a.showPage("cloud");return;
+                }
                 new MerchDialog.Builder(a).setTitle("Синхронизировать магазин?")
                     .setMessage("Товары, фото, чеки, расходы и контакты будут доступны участникам магазина «"+name+"». Изменения объединятся. Открытый чек и реквизиты останутся на этом устройстве.")
                     .setPositiveButton("Включить",(d,w)->{
-                        db.edit().putBoolean("sync",true).putString("syncShop",key).apply();
+                        db.edit().putBoolean("autoBackup",autoEnabled()).putBoolean("sync",true).putString("syncShop",key).apply();
                         error="";a.showPage("cloud");start();
                     }).setNegativeButton("Отмена",null).show();
             });
@@ -98,18 +134,23 @@ final class ShopExchange extends StoreUi {
         }catch(Exception e){toast("Не удалось сохранить выбор");}
     }
 
-    private void update(){if(label!=null&&label.isAttachedToWindow())label.setText(status());}
+    private void update(){
+        if(label!=null&&label.isAttachedToWindow())label.setText(status());
+        if(backupLabel!=null&&backupLabel.isAttachedToWindow())backupLabel.setText(backupStatus());
+    }
     void start(){running=true;timer.removeCallbacks(poll);timer.postDelayed(poll,300);}
     void pause(){running=false;timer.removeCallbacks(poll);}
     private final Runnable poll=new Runnable(){
         @Override public void run(){
             if(!running)return;
             timer.postDelayed(this,10000);
-            if(busy||!enabled()||!a.readable()||!new CloudSession(a).present())return;
+            if(busy||(!enabled()&&!autoEnabled())||!a.readable()||!new CloudSession(a).present())return;
             final String source=a.savedStore(),name=a.shopName(),choices=db.getString("choices","{}");
+            final boolean sync=enabled();
+            if(!sync&&source==null)return;
             busy=true;update();
             new Thread(()->{
-                try {exchange(source,name,choices);}
+                try {exchange(source,name,choices,sync);}
                 catch(Exception ex){
                     int code=ex instanceof HubApi.Error?((HubApi.Error)ex).status:0;
                     finish(code==401?"Войдите заново":code==413?"Магазин превышает лимит сервера":
@@ -119,7 +160,11 @@ final class ShopExchange extends StoreUi {
             },"shop-sync").start();
         }
     };
-    private void finish(String message){timer.post(()->{busy=false;error=message;update();});}
+    private void finish(String message){timer.post(()->{
+        busy=false;error=message;
+        if(!enabled()&&!message.isEmpty())backupError=message;
+        update();
+    });}
     private static String hash(byte[] bytes) throws Exception {
         StringBuilder out=new StringBuilder();
         for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))
@@ -129,7 +174,41 @@ final class ShopExchange extends StoreUi {
     private static String signature(String name,String source) throws Exception {
         return hash((name+"\n"+source).getBytes(StandardCharsets.UTF_8));
     }
-    private void exchange(String source,String name,String choices) throws Exception {
+    // Only the server builds a snapshot of a synced shop. A local-only copy has
+    // its own fingerprint and never advances a sync cursor or replaces a store.
+    private void backup(String token,String shop,long revision,String name,String source,String fingerprint){
+        final String key=shop+":"+(revision>0?"sync:"+revision:"local:"+fingerprint);
+        timer.post(()->{
+            long elapsed=System.currentTimeMillis()-db.getLong("backupAt",0);
+            if(!running||copying||!autoEnabled()||enabled()!=(revision>0)||!new CloudSession(a).present()
+                    ||!shop.equals(db.getString("syncShop",""))||key.equals(db.getString("backupKey",""))
+                    ||(elapsed>=0&&elapsed<65000))return;
+            copying=true;update();
+            new Thread(()->{
+                String failure="";
+                try{
+                    JSONObject body=revision>0?new JSONObject().put("revision",revision):
+                            ShopWire.backup(new JSONObject(source),name);
+                    if(autoEnabled()&&enabled()==(revision>0)){
+                        JSONObject reply=HubApi.call(token,"POST","/shops/"+shop+"/snapshots/auto",body);
+                        SharedPreferences.Editor edit=db.edit().putString("backupKey",key);
+                        if(!reply.optBoolean("empty")){
+                            if(reply.getLong("revision")<=0)throw new IOException();
+                            edit.putLong("backupAt",System.currentTimeMillis());
+                        }
+                        edit.apply();
+                    }
+                }catch(Exception e){
+                    int code=e instanceof HubApi.Error?((HubApi.Error)e).status:0;
+                    failure=code==401?"Войдите заново":code==413?"Копия больше 8 МБ":
+                            "Автокопирование отложено · повторим автоматически";
+                }
+                final String message=failure;
+                timer.post(()->{copying=false;backupError=message;update();});
+            },"shop-backup").start();
+        });
+    }
+    private void exchange(String source,String name,String choices,boolean sync) throws Exception {
         String token=new CloudSession(a).read();
         String shop=db.getString("syncShop","");
         if(shop.isEmpty()){
@@ -143,9 +222,15 @@ final class ShopExchange extends StoreUi {
         long n,seen;
         String id;
         String local=signature(name,source);
+        if(!sync){
+            backup(token,shop,0,name,source,local);
+            finish("");return;
+        }
+        long current=db.getLong("revision",-1);
         if(local.equals(db.getString("fingerprint","")) && choices.equals("{}")
                 && db.getLong("seen",0)==db.getLong("seq",0)
-                && HubApi.call(token,"GET",url,null).getLong("revision")==db.getLong("revision",-1)){
+                && HubApi.call(token,"GET",url,null).getLong("revision")==current){
+            if(current>0)backup(token,shop,current,null,null,null);
             finish("");return;
         }
         synchronized(ShopExchange.class){
@@ -173,6 +258,7 @@ final class ShopExchange extends StoreUi {
         String fingerprint=signature(nextName,next.toString());
         String issues=response.getJSONObject("conflicts").toString();
         long revision=response.getLong("revision");
+        backup(token,shop,revision,null,null,null);
         timer.post(()->{
             busy=false;error="";
             try{
