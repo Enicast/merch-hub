@@ -75,6 +75,28 @@ class ApiTest(unittest.TestCase):
         self.request("GET","/helper/teams",status=404)
         self.request("GET","/me",status=401)
 
+    def test_owner_shell_is_scoped_and_versioned_separately(self):
+        for name, mime in merch.OWNER_ASSETS.items():
+            reply=[]
+            env={"REQUEST_METHOD":"GET","PATH_INFO":merch.BASE+"/app/"+name}
+            body=b"".join(self.app(env,lambda status,h:reply.append((status,dict(h)))))
+            status,headers=reply[0]
+            self.assertEqual(status,"200 OK")
+            self.assertTrue(headers["Content-Type"].startswith(mime))
+            self.assertIn("frame-ancestors 'none'",headers["Content-Security-Policy"])
+            self.assertNotIn("Service-Worker-Allowed",headers)
+            self.assertNotIn(b"__ASSET_VERSION__",body)
+            self.assertNotIn(b"__CHECKSUMS__",body)
+            if name=="manifest.webmanifest":
+                self.assertEqual(json.loads(body)["scope"],"./")
+            if name=="sw.js":
+                self.assertIn(b"merch-hub-owner-",body)
+                self.assertNotIn(b"self.skipWaiting(",body)
+                self.assertNotIn(b"merch-hub-helper-",body)
+        self.request("GET","/app/../merch.py",status=404)
+        self.request("GET","/app/me",status=404)
+        self.request("GET","/helper/book.js",status=404)
+
     def test_payment_page_is_public_static_and_restricted(self):
         for route,mime in (("/pay","text/html"),("/pay.js","text/javascript")):
             response=[]

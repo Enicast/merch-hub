@@ -9,3 +9,5 @@
 !pay.js
 !helper/
 !helper/**
+!owner/
+!owner/**

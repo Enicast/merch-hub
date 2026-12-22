@@ -295,37 +295,49 @@ HELPER_ASSETS = {"":"text/html", "style.css":"text/css", "app.js":"text/javascri
                  "manifest.webmanifest":"application/manifest+json", "icon.png":"image/png"}
 
 
-def helper_bundle():
+OWNER_ASSETS = {k:v for k,v in HELPER_ASSETS.items() if k != "store.js"}
+OWNER_ASSETS.update({k+".js":"text/javascript" for k in ("book","vault","network","ui","sheet","shop","market","profile")})
+
+
+def web_bundle(owner=False):
     # Fixed allowlist. Tokens, market data and photographs only pass through the normal API.
-    root = Path(__file__).with_name("helper")
-    assets = {name:(root / (name or "index.html")).read_bytes() for name in HELPER_ASSETS}
+    helper = Path(__file__).with_name("helper")
+    root = helper.with_name("owner") if owner else helper
+    assets = {}
+    for name in (OWNER_ASSETS if owner else HELPER_ASSETS):
+        folder = helper if name in {"desk.js","icon.png","qr.js"} else root
+        assets[name] = (folder / (name or "index.html")).read_bytes()
     revision = hashlib.sha256(b"\x00".join(assets.values())).hexdigest()[:20]
     assets["sw.js"] = assets["sw.js"].replace(b"__ASSET_VERSION__", revision.encode())
+    if owner:
+        checksums = {name:hashlib.sha256(body).hexdigest() for name, body in assets.items() if name != "sw.js"}
+        assets["sw.js"] = assets["sw.js"].replace(b"__CHECKSUMS__", encode(checksums))
     return assets
 
 
-def serve_helper(route, method, assets, start):
-    if route == "/helper":
-        start("308 Permanent Redirect", [("Location", BASE+"/helper/"), ("Content-Length", "0")])
+def serve_bundle(route, method, assets, start, prefix):
+    if route == prefix:
+        start("308 Permanent Redirect", [("Location", BASE+prefix+"/"), ("Content-Length", "0")])
         return [b""]
-    name = route[len("/helper/"):]
+    name = route[len(prefix)+1:]
     if name not in assets:
         raise Problem(404, "not_found")
     body = assets[name]
+    images = "img-src 'self' data: blob:;" if prefix == "/app" else "img-src 'self' data:;"
     start("200 OK", [
-        ("Content-Type", HELPER_ASSETS[name] + ("" if name == "icon.png" else "; charset=utf-8")),
+        ("Content-Type", (OWNER_ASSETS if prefix=="/app" else HELPER_ASSETS)[name] + ("" if name == "icon.png" else "; charset=utf-8")),
         ("Content-Length", str(len(body))), ("Cache-Control", "no-cache"),
         ("Referrer-Policy", "no-referrer"), ("X-Content-Type-Options", "nosniff"),
         ("X-Frame-Options", "DENY"), ("Cross-Origin-Resource-Policy", "same-origin"),
         ("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "
-         "connect-src 'self'; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; "
+         f"connect-src 'self'; {images} worker-src 'self'; manifest-src 'self'; "
          "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")])
     return [b"" if method == "HEAD" else body]
 
 
 def create_app(path=DB):
     initialize(path)
-    assets = helper_bundle()
+    bundles = {"/helper":web_bundle(), "/app":web_bundle(True)}
 
     def app(env, start_response):
         status = 200
@@ -335,8 +347,10 @@ def create_app(path=DB):
                 raise Problem(404, "not_found")
             length = int(env.get("CONTENT_LENGTH") or "0")
             route = url[len(BASE):]
-            if method in ("GET","HEAD") and (route == "/helper" or route.startswith("/helper/")):
-                return serve_helper(route, method, assets, start_response)
+            if method in ("GET","HEAD"):
+                for prefix, assets in bundles.items():
+                    if route == prefix or route.startswith(prefix+"/"):
+                        return serve_bundle(route, method, assets, start_response, prefix)
             if method == "GET" and route in ("/pay", "/pay.js"):
                 script = route == "/pay.js"
                 body = Path(__file__).with_name("pay.js" if script else "pay.html").read_bytes()
