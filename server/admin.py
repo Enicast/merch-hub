@@ -107,7 +107,7 @@ def auth(db,action,data,token,source,now):
             if action=="pair":
                 return {"factor":base64.b32encode(setup["factor"]).decode(),"expires":setup["expires"]},None
         password=data.get("password")
-        if not isinstance(password,str) or not 14<=len(password)<=256:
+        if not isinstance(password,str) or not 11<=len(password)<=256:
             raise m.Problem(401,"invalid_credentials")
         if action=="setup":
             step=verify_factor(setup["factor"],data.get("otp"),-1,now)

@@ -54,6 +54,17 @@ class ConsoleTest(unittest.TestCase):
         self.user = self.call("users",query="ЗНАЧКИ")["users"][0]["id"]
         self.target = dict(id=self.user,confirm="alice",reason="Запрос владельца")
 
+    def test_operator_password_minimum(self):
+        ticket = admin.enroll(self.control,self.now,reset=True)
+        self.factor = base64.b32decode(self.call("pair",ticket=ticket)["factor"])
+        password = secrets.token_hex(8)[:11]
+        self.call("setup",401,ticket=ticket,password=password[:10],otp=self.otp())
+        self.call("setup",ticket=ticket,password=password,otp=self.otp())
+        self.call("logout")
+        self.now += 60
+        self.call("login",401,password=password)
+        self.call("login",password=password,otp=self.otp())
+
     def test_authentication(self):
         self.assertEqual(admin.totp(b"12345678901234567890",1),"287082")
         self.call("pair",401,ticket=self.ticket)

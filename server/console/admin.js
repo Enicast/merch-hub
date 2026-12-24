@@ -52,8 +52,8 @@ function login(secret="",message=""){
     main.innerHTML='<form class="card login" id="login"><h1>'+(first?"Подключить панель":"Вход в поддержку")+'</h1>'+
         (first?'<p>Добавьте Мерч-хаб в аутентификатор. Отсканируйте QR или введите ключ вручную.</p><div id="qr"></div><code>'+esc(secret)+'</code>':
         '<p>Введите пароль администратора и текущий код из приложения-аутентификатора.</p>')+
-        '<label>'+(first?"Новый пароль · от 14 символов":"Пароль")+'<input autocomplete="'+(first?"new-password":"current-password")+
-        '" required type="password" minlength="14" maxlength="256" name="password"></label>'+
+        '<label>'+(first?"Новый пароль · от 11 символов":"Пароль")+'<input autocomplete="'+(first?"new-password":"current-password")+
+        '" required type="password" minlength="11" maxlength="256" name="password"></label>'+
         (first?'<label>Повторите пароль<input required type="password" autocomplete="new-password" name="repeat"></label>':"")+
         otp()+'<p class="error" role="alert">'+esc(message)+'</p><button class="primary">'+(first?"Подключить и войти":"Войти")+'</button></form>';
     if(first){

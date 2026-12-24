@@ -66,7 +66,8 @@ async function test(mobile){
         await p.goto(url+"/merch-admin/#"+ticket);
         await p.waitForSelector("#qr img");
         assert.ok(!p.url().includes("#"));
-        const password=require("node:crypto").randomBytes(24).toString("hex");
+        assert.equal(await p.getAttribute("[name=password]","minlength"),"11");
+        const password=require("node:crypto").randomBytes(8).toString("hex").slice(0,11);
         for(const field of ["password","repeat"])await p.fill("[name="+field+"]",password);
         await p.fill("[name=otp]",code);
         await p.click("#login button");
@@ -108,6 +109,7 @@ async function test(mobile){
         await tap("list");await tap("history");await check("history");
         await p.click("#exit");await p.waitForSelector("#login");
         await other.waitForSelector("#login");
+        assert.equal(await other.getAttribute("[name=password]","minlength"),"11");
         await check("login");
         assert.deepEqual(errors,[]);
         console.log(mobile?"WebKit mobile OK":"Edge desktop OK");
