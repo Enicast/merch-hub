@@ -68,8 +68,8 @@ function authForm(type) {
             await Vault.change(d=>{
                 d.backupShop=d.auth?.shop||d.backupShop||d.exchange?.shop;
                 d.auth=result;d.accessKey=result.accessKey;d.autoBackup=!!f.autoBackup;
-                if(d.exchange)d.exchange.enabled=!!f.sync;
-                else if(f.sync)d.exchange=Exchange.initial();
+                d.exchange??=Exchange.initial();
+                d.exchange.enabled=!!f.sync;
                 if(d.bound!==login)d.base=null;
                 d.bound=login;
                 if(f.name)d.name=f.name.trim();
@@ -107,12 +107,19 @@ function backupPage(s,d) {
         note("До завершения обмена не удаляйте приложение и не очищайте данные сайта.");
 }
 function confirmImport(copy,revision) {
-    const rev=Vault.data.rev;
+    const d=Vault.data,rev=d.rev;
+    const options=d.auth?
+        note("Аккаунт "+d.auth.login+" · "+d.name+". При обмене копия объединится с данными на сервере. Изменения будут видны участникам магазина.")+
+        mark("Синхронизировать магазин и фото после восстановления","sync",d.exchange?.enabled??true)+
+        mark("Автоматически сохранять резервные копии на сервере","autoBackup",d.autoBackup):
+        note("До входа в аккаунт копия сохранится только здесь.");
     modal("Заменить магазин?",note(copy.name+" · товаров "+copy.store.products.length+" · чеков "+copy.store.receipts.length)+
-        note("Магазин на устройстве будет заменён. Синхронизация, QR и автокопирование отключатся. Фото вернутся только из файла с фото.")+
-        button("Сначала скачать текущий магазин","export","","full")+mark("Подтверждаю замену данных","confirm"),async f=>{
+        note("Копия заменит данные на устройстве. Сначала сохраните неотправленные изменения в файл. Настройки оплаты по QR сбросятся.")+
+        button("Сначала скачать текущий магазин","export","","full")+options+
+        mark("Подтверждаю замену данных","confirm"),async f=>{
             check(f.confirm&&rev===Vault.data.rev,"Проверьте данные и подтвердите замену заново");
-            await Vault.restore(copy,revision);go("home");
+            await Vault.restore(copy,revision,d.auth?{sync:!!f.sync,autoBackup:!!f.autoBackup}:{});
+            go("home");setTimeout(syncAll,100);
         },"Восстановить");
 }
 function productionPage(s) {

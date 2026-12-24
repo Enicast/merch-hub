@@ -9,8 +9,8 @@ android {
         minSdk 24
         testInstrumentationRunner 'ru.merchhub.prototype.OfflineFixture'
         targetSdk 35
-        versionCode 20
-        versionName '0.11.2'
+        versionCode 21
+        versionName '0.11.3'
     }
 
     compileOptions {

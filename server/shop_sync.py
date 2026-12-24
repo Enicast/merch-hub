@@ -182,7 +182,13 @@ def merge(base,remote,local,conflicts):
                         rows.append(val)
                 return rows
             if r[:len(old)]==old and l[:len(old)]==old and field in {"expenses","notes","movements"}:
-                return r+l[len(old):]
+                # Restored copies can share a history even without a replica cursor.
+                # Preserve repeated operations within each branch, skip the shared prefix.
+                common=len(old)
+                if not base and b is MISSING:
+                    while common<min(len(r),len(l)) and r[common]==l[common]:
+                        common+=1
+                return r+l[common:]
         if field in ("closingDelta","receiptsKop","receiptCount","lastNumber","revenue","sketchKop","sold","finalReport") or (
                 field=="paid" and "sketches" in path) or (field=="stock" and "products" in path) or (
                 field=="quantity" and "balances" in path):
@@ -225,7 +231,7 @@ def merge(base,remote,local,conflicts):
         if r is None or l is None:
             return r if r is not None else l
         delta=result[idx][key]-server[idx][key]
-        if b is None and idx==0:
+        if b is None and (idx==0 or not base):
             # Same pre-existing ID on two unlinked devices. Count only distinct events.
             value=r+delta
             if value!=l and l-client[idx][key]!=r-server[idx][key]:

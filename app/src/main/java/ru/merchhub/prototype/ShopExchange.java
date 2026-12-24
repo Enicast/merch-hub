@@ -34,11 +34,14 @@ final class ShopExchange extends StoreUi {
     private String backupError="";
 
     ShopExchange(MainActivity a) {super(a);db=a.ledger();}
-    private boolean enabled(){return db.getBoolean("sync",false);}
-    boolean autoEnabled(){
-        // Preserve the local-only choice of profiles created before auto-backup.
-        return db.getBoolean("autoBackup",db.getBoolean("sync",!db.contains("bound")));
+    static boolean syncEnabled(SharedPreferences prefs){return prefs.getBoolean("sync",true);}
+    static boolean backupEnabled(SharedPreferences prefs){
+        // Before backups had their own switch, the sync opt-out meant local-only.
+        return prefs.getBoolean("autoBackup",syncEnabled(prefs));
     }
+    boolean enabled(){return syncEnabled(db);}
+    boolean autoEnabled(){return backupEnabled(db);}
+    void signedIn(){if(running)start();}
     private String backupStatus(){
         if(!autoEnabled())return "Автокопирование выключено";
         if(copying)return "Сохраняем копию…";
@@ -70,7 +73,7 @@ final class ShopExchange extends StoreUi {
     }
     String status(){
         if(!enabled())return "Выключена";
-        if(!new CloudSession(a).present())return "Войдите заново";
+        if(!new CloudSession(a).present())return "Войдите для синхронизации";
         if(!error.isEmpty())return error;
         if(conflicts().length()>0)return "Нужна сверка · "+conflicts().length();
         long last=db.getLong("syncTime",0);
@@ -144,7 +147,8 @@ final class ShopExchange extends StoreUi {
         @Override public void run(){
             if(!running)return;
             timer.postDelayed(this,10000);
-            if(busy||(!enabled()&&!autoEnabled())||!a.readable()||!new CloudSession(a).present())return;
+            // The token is published after the account's choices have been saved.
+            if(busy||!a.readable()||!new CloudSession(a).present()||(!enabled()&&!autoEnabled()))return;
             final String source=a.savedStore(),name=a.shopName(),choices=db.getString("choices","{}");
             final boolean sync=enabled();
             if(!sync&&source==null)return;

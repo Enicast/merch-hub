@@ -55,6 +55,7 @@ public final class OfflineFixture extends Instrumentation {
                 finish(-1,result);
                 return;
             }
+            verifyExchangeDefaults(c);
             LauncherIconCheck.verify(c);
             String room=TeamSales.id();
             JSONObject product=new JSONObject().put("name","Значок").put("id","p").put("priceKop",25000).put("quantity",3);
@@ -89,6 +90,20 @@ public final class OfflineFixture extends Instrumentation {
         android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(168,168,android.graphics.Bitmap.Config.ARGB_8888);
         bitmap.eraseColor(i==0?0xff609679:0xffffcd81);
         return bitmap;
+    }
+
+    private static void verifyExchangeDefaults(Context c) {
+        android.content.SharedPreferences prefs=c.getSharedPreferences("test-exchange-options",0);
+        prefs.edit().clear().commit();
+        if(!ShopExchange.syncEnabled(prefs)||!ShopExchange.backupEnabled(prefs))throw new AssertionError("New profile");
+        prefs.edit().putString("bound","legacy").commit();
+        if(!ShopExchange.syncEnabled(prefs)||!ShopExchange.backupEnabled(prefs))throw new AssertionError("Old account");
+        prefs.edit().putBoolean("sync",false).commit();
+        if(ShopExchange.syncEnabled(prefs)||ShopExchange.backupEnabled(prefs))throw new AssertionError("Legacy opt-out");
+        prefs.edit().putBoolean("autoBackup",true).commit();
+        if(ShopExchange.syncEnabled(prefs)||!ShopExchange.backupEnabled(prefs))throw new AssertionError("Backup only");
+        prefs.edit().putBoolean("sync",true).putBoolean("autoBackup",false).commit();
+        if(!ShopExchange.syncEnabled(prefs)||ShopExchange.backupEnabled(prefs))throw new AssertionError("Sync only");
     }
 
     private static void setupShop(Context c) throws Exception {

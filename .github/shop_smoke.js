@@ -57,6 +57,7 @@ async function run(){
         };
         async function auth(login,code){
             await tap("more");await tap("account");await tap("auth",code?"login":"register");
+            assert.ok(await p.isChecked('[name="sync"]'));
             assert.ok(await p.isChecked('[name="autoBackup"]'));
             await fill("login",login);
             if(code)await fill("code",code);else {await fill("name","Лист");await p.check('[name="saved"]');}
@@ -81,21 +82,28 @@ async function run(){
     }
     const a=await open(820,1180),b=await open(1440,900,true);
     await a.tap("newProduct");await a.fill("name","Кот");await a.fill("stock",10);await a.fill("price",150);
-    if(process.env.DEMO)await a.p.setInputFiles("dialog input[type=file]",path.join(process.env.DEMO,"demo0.jpg"));
+    await a.p.setInputFiles("dialog input[type=file]",path.join("server","helper","icon.png"));
     await a.submit();
     const copies=p=>p.evaluate(()=>Network.api(Network.snapshots(Vault.data)));
-    await a.auth("cats");await a.sync();
+    // Connecting a new shop starts exchange without the manual sync button.
+    await a.auth("cats");
+    await a.p.waitForFunction(()=>Vault.data.exchange?.seen>0);
+    await a.sync();
     await a.p.waitForFunction(()=>Vault.data.backed>0);
     assert.equal((await copies(a.p)).revision,1);
     await a.p.evaluate(()=>Vault.change(d=>{delete d.auth.shop;},{mark:false}));
     await a.p.evaluate(()=>syncAll());
     assert.ok(await a.p.evaluate(()=>Vault.data.auth.shop===Vault.data.exchange.shop));
     await a.tap("device");const code=await a.p.locator("#code").innerText();await a.tap("dismiss");
-    await b.auth("cats",code);await b.sync();
+    await b.auth("cats",code);
+    await b.p.waitForFunction(()=>Vault.data.exchange?.seen>0);
+    await b.sync();
     await b.p.waitForFunction(()=>Vault.data.backed>0);
     assert.equal((await copies(b.p)).revision,1);
     assert.equal(await b.p.evaluate(()=>store().products[0]?.stock),10);
-    if(process.env.DEMO)assert.ok(await b.p.evaluate(()=>!!Vault.photo(store().products[0].id)));
+    const originalPhoto=await a.p.evaluate(()=>Vault.photo(store().products[0].id));
+    assert.ok(originalPhoto.startsWith("data:image/jpeg;base64,"));
+    assert.equal(await b.p.evaluate(()=>Vault.photo(store().products[0].id)),originalPhoto);
     await a.context.setOffline(true);await b.context.setOffline(true);
     await a.sell();await b.sell();
     await a.p.evaluate(()=>Vault.change((d,s)=>{s.products[0].price=175;}));
@@ -114,7 +122,15 @@ async function run(){
     });
     assert.equal(snapshot.receipts.length,2);
     assert.equal(snapshot.products[0].stock,6);
-    await a.tap("more");await a.tap("backups");await a.shot("ipad-autobackup");await a.tap("auto");
+    await a.tap("more");await a.tap("backups");await a.shot("ipad-autobackup");
+    const previous=await a.p.evaluate(()=>Vault.data.exchange.replica);
+    await a.tap("versions");await a.tap("restore");
+    for(const k of ["sync","autoBackup"])assert.ok(await a.p.isChecked('[name="'+k+'"]'));
+    await a.p.check('[name="confirm"]');await a.submit();
+    await a.p.waitForFunction(old=>Vault.data.exchange?.replica!==old&&Vault.data.exchange?.seen>0,previous);
+    assert.deepEqual(await a.p.evaluate(()=>[store().receipts.length,store().products[0].stock,Vault.data.autoBackup]),[2,6,true]);
+    assert.equal(await a.p.evaluate(()=>Vault.photo(store().products[0].id)),originalPhoto);
+    await a.tap("more");await a.tap("backups");await a.tap("auto");
     assert.equal(await a.p.evaluate(()=>Vault.data.autoBackup),false);
     await a.tap("more");await a.tap("account");await a.tap("newAccount");
     await a.p.locator("dialog button[type=submit]").click();
@@ -149,6 +165,37 @@ async function run(){
         await a.p.reload();await a.p.waitForFunction(()=>cacheReady);
         assert.equal(await a.p.evaluate(()=>Vault.data.autoBackup),expected);
     }
+    // Migrate profiles without a stored decision and retain both explicit off switches.
+    for(const [state,expected] of [["missing",true],["disabled",false],["legacyLocal",false]]){
+        await a.p.evaluate(state=>Vault.change(d=>{
+            delete d.auto;
+            if(state==="missing"){delete d.exchange;delete d.autoBackup;}
+            else if(state==="disabled"){d.exchange.enabled=false;d.autoBackup=false;}
+            else{delete d.exchange;d.autoBackup=false;}
+        },{mark:false}),state);
+        await a.p.reload();await a.p.waitForFunction(()=>cacheReady);
+        assert.deepEqual(await a.p.evaluate(()=>[Vault.data.exchange.enabled,Vault.data.autoBackup]),[expected,expected]);
+        await a.tap("more");await a.tap("account");await a.tap("auth","recover");
+        for(const k of ["sync","autoBackup"])assert.equal(await a.p.isChecked('[name="'+k+'"]'),expected);
+        await a.tap("dismiss");
+    }
+    // Declining the first upload must survive a restart and a later login form.
+    await b.tap("more");await b.tap("account");await b.tap("newAccount");
+    await b.p.locator("dialog button[type=submit]").click();
+    await b.p.waitForFunction(()=>typeof Vault!=="undefined"&&Vault.data&&Vault.slot!=="main");
+    await b.tap("more");await b.tap("account");await b.tap("auth","register");
+    await b.fill("login","local_only");await b.fill("name","Локальный");
+    await b.p.check('[name="saved"]');
+    for(const k of ["sync","autoBackup"])await b.p.uncheck('[name="'+k+'"]');
+    await b.submit();
+    await b.p.waitForFunction(()=>Vault.data.auth?.shop);
+    await b.p.evaluate(()=>Vault.change((d,s)=>{s.products.push({id:"personal",name:"Тест",price:30,stock:1});}));
+    await b.p.reload();await b.p.waitForFunction(()=>cacheReady);
+    await b.p.evaluate(()=>syncAll());
+    assert.equal((await copies(b.p)).revision,0);
+    assert.equal(await b.p.evaluate(async()=>(await Network.api("shops/"+Vault.data.auth.shop+"/sync")).revision),0);
+    await b.tap("more");await b.tap("account");await b.tap("auth","login");
+    for(const k of ["sync","autoBackup"])assert.equal(await b.p.isChecked('[name="'+k+'"]'),false);
     assert.deepEqual(errors,[]);
     console.log("iPad + desktop: device code, photos, two offline sales, price conflict, automatic backups, opt-out and offline account switch OK");
 }

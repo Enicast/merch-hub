@@ -85,6 +85,25 @@ class Exchange(unittest.TestCase):
         self.assertEqual(result["doc"]["store"]["products"][0]["stock"],0)
         self.assertEqual(len(result["doc"]["store"]["receipts"]),2)
 
+    def test_reconnect_copy_does_not_repeat_balances_or_history(self):
+        self.init()
+        self.a["store"]["shelves"]=[{"id":"h","balances":[{"id":"p","quantity":6}],
+                                    "movements":[{"productId":"p","quantity":1}]}]
+        copy=self.push("a",2,1,self.a)["doc"]
+        newer=deepcopy(copy)
+        self.sale(newer,"recent",2)
+        newer["store"]["shelves"][0]["movements"].append({"productId":"p","quantity":2})
+        newer["store"]["shelves"][0]["balances"][0]["quantity"]=4
+        self.push("a",3,2,newer)
+        self.sale(copy,"offline",1)
+        for replica in ("c","d"):
+            result=self.push(replica,1,0,copy)["doc"]["store"]
+            self.assertEqual(len(result["receipts"]),2)
+            self.assertEqual(result["products"][0]["stock"],7)
+            shelf=result["shelves"][0]
+            self.assertEqual(shelf["balances"][0]["quantity"],4)
+            self.assertEqual([x["quantity"] for x in shelf["movements"]],[1,2])
+
     def test_shelf_and_production_with_two_disconnected_devices(self):
         self.init()
         for i,d in enumerate((self.a,self.b)):

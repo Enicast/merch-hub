@@ -2,7 +2,7 @@
 // Server merges three branches per replica. Commit the new cursor with the store, never in advance.
 const Exchange=(()=>{
     let running=false,error="",last=0;
-    const initial=()=>({enabled:true,replica:Desk.id(),seq:0,seen:0,dirty:true});
+    const initial=(enabled=true)=>({enabled,replica:Desk.id(),seq:0,seen:0,dirty:true});
     const route=d=>"shops/"+d.auth.shop+"/sync";
     const local=["cart","teamId","teamSeq","webTeam","unmatched"];
     async function digest(jpeg) {
@@ -73,7 +73,7 @@ const Exchange=(()=>{
     }
     async function run() {
         let d=Vault.data;
-        if(!d.auth?.shop||!d.exchange?.enabled||running||!available()||!navigator.onLine)return false;
+        if(!d.auth?.shop||d.bound!==d.auth.login||!d.exchange?.enabled||running||!available()||!navigator.onLine)return false;
         running=true;
         const url=route(d),e=d.exchange;
         try{
@@ -116,7 +116,7 @@ const Exchange=(()=>{
         }finally{running=false;}
     }
     const when=d=>last||d.exchange?.time;
-    const status=d=>!d.exchange?.enabled?"Выключена":!d.auth?"Войдите заново":
+    const status=d=>!d.exchange?.enabled?"Выключена":!d.auth?"Войдите заново":!d.auth.shop?"Подключите магазин":
         error||(!navigator.onLine?"Без сети · изменения на устройстве":d.exchange.dirty||d.exchange.seq!==d.exchange.seen?
             "Есть изменения · отправим автоматически":when(d)?"Синхронизировано · "+day(when(d))+" "+clock(when(d)):"Подключение");
     function panel(d) {

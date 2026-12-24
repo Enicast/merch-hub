@@ -73,11 +73,13 @@ final class CloudScreen extends StoreUi {
                 JSONObject result=HubApi.call(token,method,path,payload.get());
                 if (login) {
                     try {
+                        // A pending poll must never see a new token with default settings
+                        // when the user unchecked either option during sign-in.
+                        if(!a.ledger().edit().putBoolean("sync",enableSync)
+                                .putBoolean("autoBackup",enableBackup).commit())throw new java.io.IOException();
                         session.save(result.getString("token"));
                         Profiles.bind(a,result.getString("login"));
-                        a.ledger().edit().putBoolean("sync",enableSync)
-                                .putBoolean("autoBackup",enableBackup)
-                                .putString("accessKey",result.optString("accessKey","")).apply();
+                        a.ledger().edit().putString("accessKey",result.optString("accessKey","")).apply();
                         a.getSharedPreferences("profile",0).edit().putString("login",result.getString("login")).apply();
                     } catch (Exception problem) {
                         session.clear();
@@ -88,6 +90,7 @@ final class CloudScreen extends StoreUi {
                     }
                 }
                 a.runOnUiThread(() -> {
+                    if (login) a.exchange.signedIn();
                     if (!active()) return;
                     busy=false;
                     message.setText("");
@@ -170,7 +173,7 @@ final class CloudScreen extends StoreUi {
         android.widget.CheckBox sync=new android.widget.CheckBox(a);
         sync.setText("Синхронизировать магазин и фото с моими устройствами");
         sync.setTextColor(INK);
-        sync.setChecked(a.ledger().getBoolean("sync",true));
+        sync.setChecked(a.exchange.enabled());
         page.addView(sync);
         android.widget.CheckBox backup=new android.widget.CheckBox(a);
         backup.setText("Автоматически сохранять резервные копии на сервере");
