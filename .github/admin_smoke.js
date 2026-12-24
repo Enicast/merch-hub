@@ -41,7 +41,8 @@ async function test(mobile){
         const [line]=await once(createInterface({input:server.stdout}),"line");
         const [url,ticket,code]=JSON.parse(line),errors=[];
         browser=mobile?await webkit.launch():await chromium.launch({channel:"msedge",headless:true});
-        const p=await browser.newPage({viewport:mobile?{width:360,height:780}:{width:1180,height:840}});
+        const ctx=await browser.newContext({viewport:mobile?{width:360,height:780}:{width:1180,height:840}});
+        const p=await ctx.newPage();
         const sales=await browser.newPage();
         for(const page of [p,sales]){
             page.setDefaultTimeout(7500);
@@ -57,6 +58,8 @@ async function test(mobile){
         await sales.evaluate(async()=>{
             const info=await Network.api("register",{login:"operator1",shop:"Мастерская",device:"Тест",recovery:"C".repeat(20)});
             await Vault.change(d=>{d.auth=info;d.bound=info.login;d.name="Мастерская";d.autoBackup=false;});
+            await Network.api("teams/"+"a".repeat(32)+"/open",{name:"Смена",version:2,
+                items:[{id:"p",quantity:5,priceKop:15000,name:"Тестовый товар"}],photos:{p:"/9j/2Q=="}});
             await syncAll();
         });
         await sales.waitForFunction(()=>Vault.data.accessKey);
@@ -73,6 +76,12 @@ async function test(mobile){
         await tap("profile");
         await check("profile");
         await tap("shop");await check("shop");await tap("back");
+        await tap("team");
+        await p.locator("summary").filter({hasText:"Товары"}).first().click();
+        await p.locator("summary").filter({hasText:"Тестовый товар"}).first().click();
+        await tap("teamPhoto");
+        await p.locator("dialog img").waitFor();
+        await tap("close");await tap("back");
         async function action(name){
             await tap(name);
             await p.fill("dialog [name=confirm]","operator1");
@@ -93,8 +102,12 @@ async function test(mobile){
         await sales.waitForFunction(()=>!locked&&!Vault.data.accessBlocked);
         await sales.waitForSelector("#nav button");
         assert.equal(await sales.evaluate(()=>Vault.data.bound),"operator1");
+        const other=await p.context().newPage();
+        await other.goto(url+"/merch-admin/");
+        await other.waitForSelector("#search");
         await tap("list");await tap("history");await check("history");
         await p.click("#exit");await p.waitForSelector("#login");
+        await other.waitForSelector("#login");
         await check("login");
         assert.deepEqual(errors,[]);
         console.log(mobile?"WebKit mobile OK":"Edge desktop OK");

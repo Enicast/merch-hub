@@ -100,6 +100,21 @@ class ConsoleTest(unittest.TestCase):
         self.call("revoke",**self.target)
         self.request("GET","/me",token=self.owner,status=401)
 
+    def test_shift_details_and_photos_are_scoped(self):
+        guest = test_team.TeamTest.modern(self)
+        self.request("POST",self.url+"chat",{"text":"Заказ готов","request":"x"},guest)
+        data = self.call("team",id=self.user,room=self.room)
+        self.assertNotIn(guest,str(data))
+        self.assertNotIn("/9j/2Q==",str(data))
+        self.assertEqual(data["items"][0]["id"],"p")
+        self.assertEqual(data["messages"][0]["body"],"Заказ готов")
+        result = self.call("teamPhoto",id=self.user,room=self.room,key="p")
+        self.assertEqual(result["jpeg"],"/9j/2Q==")
+        self.call("teamPhoto",404,id=self.user,room=self.room,key="z")
+        self.request("POST","/register",{**self.signup,"login":"bob"})
+        other = self.call("users",query="bob")["users"][0]["id"]
+        self.call("teamPhoto",404,id=other,room=self.room,key="p")
+
     def test_restore_and_log(self):
         profile = self.call("profile",id=self.user)
         self.assertNotIn(self.owner,str(profile))

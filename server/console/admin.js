@@ -8,7 +8,7 @@ const card=(title,body)=>'<section class="card"><h2>'+esc(title)+'</h2>'+(body||
 const stamp=n=>n?new Date(n*1000).toLocaleString("ru-RU",{dateStyle:"medium",timeStyle:"short"}):"—";
 const badge=u=>u.blocked?'<span class="badge off">Заблокирован</span>':'<span class="badge">Активен</span>';
 const labels={ban:"Заблокировать",unban:"Разблокировать",rescue:"Восстановить доступ",revoke:"Завершить сеансы",cancel:"Отозвать код",
-    redeemed:"Вход восстановлен",profile:"Просмотр профиля",shop:"Просмотр магазина",snapshot:"Просмотр копии",photo:"Просмотр фото",team:"Просмотр смены"};
+    redeemed:"Вход восстановлен",profile:"Просмотр профиля",shop:"Просмотр магазина",snapshot:"Просмотр копии",photo:"Просмотр фото",team:"Просмотр смены",teamPhoto:"Просмотр фото смены"};
 const errors={invalid_ticket:"Ссылка истекла или уже использована. Откройте новую с доверенного ПК.",sign_in:"Войдите заново.",
     invalid_credentials:"Проверьте пароль и код. Для следующего входа дождитесь нового кода.",invalid_field:"Проверьте заполненные поля.",
     too_many_attempts:"Слишком много попыток. Подождите пять минут.",confirm_login:"Введите логин выбранного пользователя.",
@@ -19,7 +19,7 @@ history.replaceState(null,"",location.pathname);
 let idle,notice,expiry,busy=false,epoch=0;
 function resetTimer(){
     clearTimeout(idle);
-    idle=setTimeout(()=>{lock("Сеанс завершён");api("logout").catch(()=>{});},900000);
+    idle=setTimeout(()=>lock("Сеанс завершён"),900000);
 }
 function closeModal(){clearTimeout(expiry);modal.close();modal.replaceChildren();}
 function lock(message=""){
@@ -103,22 +103,33 @@ async function profile(id){
         card("Последние действия",logs(d.log.slice(0,12)))+'</div>',"list",badge(u));
 }
 const titles={products:"Товары",tags:"Теги",markets:"Маркеты",receipts:"Чеки",shelves:"Полки",supplies:"Поставки",suppliers:"Поставщики",orders:"Коллекты",production:"Производство",
+    request:"Номер операции",stamp:"Проверка готовности",seq:"№ операции",sender:"Отправитель",label:"Автор",body:"Текст",created:"Отправлено",
+    replica:"Идентификатор устройства",login:"Логин",seen:"Последняя связь",pending:"К отправке",images:"Фотографии",title:"Название",units:"Штук",
+    zone:"Зона",time:"Время",ended:"Завершена",priceKop:"Цена",costKop:"Себестоимость",cashKop:"Наличные",cart:"Корзина",seller:"Продавец",
+    amount:"Сумма",base:"Базовая цена",kind:"Тип",product:"Товар",ids:"Позиции",balances:"Остатки",notes:"Заметки",city:"Город",
     members:"Участники",replicas:"Обмен устройств",conflicts:"Расхождения",name:"Название",price:"Цена",stock:"Остаток",cost:"Себестоимость",status:"Статус",lines:"Позиции",quantity:"Количество",
-    store:"Магазин",messages:"Чат",helpers:"Помощники",tickets:"Чеки и операции",recipient:"Получатель перевода",deals:"Акции",items:"Товары",board:"Скетчи",photo:"Фото",imageKey:"Фотография",id:"ID",date:"Дата",totalKop:"Сумма, коп.",payment:"Оплата",phone:"Телефон",bank:"Банк"};
-function tree(value){
+    store:"Магазин",messages:"Чат",helpers:"Помощники",tickets:"Чеки и операции",recipient:"Получатель перевода",deals:"Акции",items:"Товары",board:"Скетчи",photo:"Фото",imageKey:"Фотография",id:"ID",date:"Дата",totalKop:"Сумма",payment:"Оплата",phone:"Телефон",bank:"Банк"};
+const rubles=n=>(n/100).toLocaleString("ru-RU",{style:"currency",currency:"RUB"});
+function tree(value,scope=""){
     const root=document.createElement("div");
     for(const [k,v] of Object.entries(value||{})){
         if(/^(token|secret|password|codes|sessions|accessKey|digest|invitation|recovery|webImages|webTeam|photoFile)$/i.test(k))continue;
-        const name=Array.isArray(value)?(v?.name||v?.title||v?.label||v?.login||v?.date||"Запись")+" · "+(+k+1):(titles[k]||k);
+        let name=Array.isArray(value)?(v?.name||v?.title||v?.label||v?.login||v?.date||"Запись")+" · "+(+k+1):(Object.hasOwn(titles,k)?titles[k]:k);
+        if(scope==="tickets")name=(v.cart?"Чек":"Операция")+" № "+v.seq+" · "+stamp(v.time/1000)+(v.seller?" · "+v.seller:"");
+        if(scope==="messages")name=v.label+" · "+stamp(v.created);
+        if(scope==="items")name=v.name+" · "+v.quantity+" шт. · "+rubles(v.priceKop);
         if(v&&typeof v==="object"){
             const node=document.createElement("details"),summary=document.createElement("summary");
             summary.textContent=name+(Array.isArray(v)?" · "+v.length:"");
             node.append(summary);root.append(node);
-            node.addEventListener("toggle",()=>{if(node.open&&node.children.length===1)node.append(tree(v));});
+            node.addEventListener("toggle",()=>{if(node.open&&node.children.length===1)node.append(tree(v,k));});
         }else{
             const field=document.createElement("dl"),dt=document.createElement("dt"),dd=document.createElement("dd");
             dt.textContent=name;
-            if(k==="imageKey"&&/^[0-9a-f]{64}$/.test(v))dd.innerHTML=button("Посмотреть","photo",v);
+            if(k==="photo"&&v===true&&room&&value.id)dd.innerHTML=button("Посмотреть","teamPhoto",value.id);
+            else if(k==="imageKey"&&shop&&/^[0-9a-f]{64}$/.test(v))dd.innerHTML=button("Посмотреть","photo",v);
+            else if(["priceKop","totalKop","costKop","cashKop"].includes(k)&&Number.isSafeInteger(v))dd.textContent=rubles(v);
+            else if(["created","time","stamp","seen"].includes(k)&&Number.isSafeInteger(v)&&v>1000000000)dd.textContent=stamp(v>1e11?v/1000:v);
             else dd.textContent=v===true?"Да":v===false?"Нет":v??"—";
             field.append(dt,dd);root.append(field);
         }
@@ -126,7 +137,7 @@ function tree(value){
     return root;
 }
 async function shopPage(key){
-    const d=await api("shop",{id:selected.id,shop:key});shop=key;
+    const d=await api("shop",{id:selected.id,shop:key});shop=key;room="";
     show(d.state?.doc?.name||"Магазин",'<div class="columns">'+
         card("Данные магазина",'<p>'+(d.state?"Текущая версия · "+d.revision:"Нет синхронизированных записей. Проверьте копии.")+'</p><div id="doc"></div>')+
         card("Копии",d.copies.map(r=>button(row("№ "+r.revision+" · "+r.login,stamp(r.created),Math.ceil(r.bytes/1024)+" КБ ›"),"snapshot",r.revision,"row")).join(""))+
@@ -135,7 +146,7 @@ async function shopPage(key){
     document.querySelector("#meta").append(tree({members:d.members,replicas:d.replicas,conflicts:d.state?.conflicts||{}}));
 }
 async function teamPage(key,page=0){
-    const d=await api("team",{id:selected.id,room:key,page});room=key;
+    const d=await api("team",{id:selected.id,room:key,page});room=key;shop="";
     show(d.name,card("Смена",'<div id="doc"></div>')+pages(page,"teamPage",d.tickets.length===100||d.messages.length===100),"back");
     document.querySelector("#doc").append(tree(d));
 }
@@ -183,8 +194,9 @@ async function act(action,key){
         show("Копия № "+key,card("Содержимое",'<div id="doc"></div>'),"backShop");
         document.querySelector("#doc").append(tree(d.snapshot));break;
     }
+    case "teamPhoto":
     case "photo":{
-        const d=await api("photo",{id:selected.id,shop,key});
+        const d=await api(action,{id:selected.id,...(action==="photo"?{shop}:{room}),key});
         modal.innerHTML='<h2 id="modal-heading">Фото</h2><img class="image" alt="Фото товара">'+button("Закрыть","close");
         modal.querySelector("img").src="data:image/jpeg;base64,"+d.jpeg;
         modal.showModal();break;
@@ -233,8 +245,10 @@ document.addEventListener("click",event=>{
     if(b)run(()=>act(b.dataset.action,b.dataset.key));
 });
 modal.oncancel=e=>{e.preventDefault();if(!busy)closeModal();};
+const sessions=typeof BroadcastChannel==="function"?new BroadcastChannel("mh-support-session"):null;
+if(sessions)sessions.onmessage=event=>{if(event.data==="logout")lock();};
 exit.onclick=async()=>{
-    lock();
+    lock();sessions?.postMessage("logout");
     try{await api("logout");}catch{say("Сервер не подтвердил выход. Закройте браузер.");}
 };
 window.addEventListener("pagehide",()=>{ticket="";lock();});

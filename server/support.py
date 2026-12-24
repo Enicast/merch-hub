@@ -100,15 +100,22 @@ def shop_data(db, user, action, data):
 def team_data(db,user,data):
     room=m.text(data.get("room"))
     t=lookup(db,"SELECT name,ended,seq,items FROM teams WHERE id=? AND owner=?",room,user)
+    if data.get("action")=="teamPhoto":
+        photos=lookup(db,"SELECT photos FROM booth WHERE room=?",room)
+        key=m.text(data.get("key"))
+        jpeg=json.loads(photos[0]).get(key)
+        if not jpeg:
+            raise m.Problem(404,"not_found")
+        return {"jpeg":jpeg}
     plan=db.execute("SELECT deals,board FROM booth WHERE room=?",(room,)).fetchone()
     recipient=db.execute("SELECT value FROM recipients WHERE room=?",(room,)).fetchone()
     start=page(data)*100
-    return {"name":t["name"],"ended":t["ended"],"items":json.loads(t["items"]),
+    return {"id":room,"name":t["name"],"seq":t["seq"],"ended":t["ended"],"items":list(json.loads(t["items"]).values()),
             "deals":json.loads(plan[0]) if plan else [],"board":json.loads(plan[1]) if plan else [],
             "recipient":json.loads(recipient[0]) if recipient else None,
-            "helpers":m.rows(db,"""SELECT h.name,r.stamp,r.seen,r.images,r.deals,r.pending FROM helpers h
+            "helpers":m.rows(db,"""SELECT h.id,h.name,r.stamp,r.seen,r.images,r.deals,r.pending FROM helpers h
                        LEFT JOIN readiness r ON h.id=r.helper WHERE h.room=?""",room),
-            "messages":m.rows(db,"""SELECT label,body,created FROM messages WHERE room=?
+            "messages":m.rows(db,"""SELECT id,sender,label,body,created FROM messages WHERE room=?
                         ORDER BY id DESC LIMIT 100 OFFSET ?""",room,start),
             "tickets":[json.loads(r[0]) for r in db.execute(
                        "SELECT receipt FROM tickets WHERE room=? ORDER BY seq DESC LIMIT 100 OFFSET ?",(room,start))]}
@@ -164,7 +171,7 @@ def perform(path, actor, action, data, now):
             result=profile(db,user,now)
         elif action in {"shop","snapshot","photo"}:
             result=shop_data(db,account,action,data)
-        elif action=="team":
+        elif action in {"team","teamPhoto"}:
             result=team_data(db,account,data)
         else:
             raise m.Problem(404,"not_found")
