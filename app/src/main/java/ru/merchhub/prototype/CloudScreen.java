@@ -76,7 +76,8 @@ final class CloudScreen extends StoreUi {
                         session.save(result.getString("token"));
                         Profiles.bind(a,result.getString("login"));
                         a.ledger().edit().putBoolean("sync",enableSync)
-                                .putBoolean("autoBackup",enableBackup).apply();
+                                .putBoolean("autoBackup",enableBackup)
+                                .putString("accessKey",result.optString("accessKey","")).apply();
                         a.getSharedPreferences("profile",0).edit().putString("login",result.getString("login")).apply();
                     } catch (Exception problem) {
                         session.clear();
@@ -105,6 +106,7 @@ final class CloudScreen extends StoreUi {
                     }
                     String why;
                     if (status==401 && "/recover".equals(path)) why="Проверьте логин и резервный код.";
+                    else if (status==423) why="Доступ к аккаунту ограничен. Обратитесь в поддержку.";
                     else if (status==429) why="Слишком много попыток. Попробуйте позже.";
                     else if (status==409 && login) why="Логин занят. Выберите другой или войдите в свой аккаунт.";
                     else if (status==401) why="Код недействителен. Проверьте логин или запросите новый код.";
@@ -157,7 +159,7 @@ final class CloudScreen extends StoreUi {
         login.setText(initial);
         login.setHint("От 3 до 40 знаков");
         form.addView(login);
-        EditText field=labeledField(form,signup ? "Название" : recover ? "Резервный код" : "Одноразовый код",
+        EditText field=labeledField(form,signup ? "Название" : recover ? "Резервный код или код поддержки" : "Одноразовый код",
                 signup ? a.shopName() : "",false);
         if (!signup) {
             field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);

@@ -52,7 +52,7 @@ function authForm(type) {
     const d=Vault.data;
     modal(({login:"Вход",register:"Создать аккаунт",recover:"Восстановить доступ"})[type],
         field("Логин","login",d.bound||"","text",'required minlength="3" maxlength="40" autocapitalize="none" autocorrect="off"')+
-        (type==="register"?nameField(d.name,"Название магазина"):field(secret?"Старый резервный код":"Код устройства","code","","text",'required autocomplete="off"'))+
+        (type==="register"?nameField(d.name,"Название магазина"):field(secret?"Резервный код или код поддержки":"Код устройства","code","","text",'required autocomplete="off"'))+
         mark("Синхронизировать магазин и фото с моими устройствами через сервер","sync",d.exchange?.enabled??true)+
         mark("Автоматически сохранять резервные копии на сервере","autoBackup",d.autoBackup)+note("Общие данные магазина, в том числе выручка и контакты, будут доступны его участникам. Профиль и реквизиты QR останутся здесь.")+
         (secret?(type==="recover"?note("Остальные устройства и помощники будут отключены. Старый код перестанет действовать."):"")+
@@ -67,7 +67,7 @@ function authForm(type) {
                 ...(type==="register"?{shop:f.name.trim()}:{code:f.code.toUpperCase().replace(/\s/g,"")})},"POST",null);
             await Vault.change(d=>{
                 d.backupShop=d.auth?.shop||d.backupShop||d.exchange?.shop;
-                d.auth=result;d.autoBackup=!!f.autoBackup;
+                d.auth=result;d.accessKey=result.accessKey;d.autoBackup=!!f.autoBackup;
                 if(d.exchange)d.exchange.enabled=!!f.sync;
                 else if(f.sync)d.exchange=Exchange.initial();
                 if(d.bound!==login)d.base=null;

@@ -74,7 +74,44 @@ function chart(checks) {
     const line=points.map((y,i)=>"L"+Math.round(300*(i+1)/points.length)+" "+(64-Math.round(60*y/(v||1)))).join("");
     return '<svg class="graph" aria-label="График выручки" viewBox="0 0 300 67" preserveAspectRatio="none"><path d="M0 64'+line+'"/></svg>';
 }
+const lockKey="mh-access-"+Vault.slot;
+let checkingAccess=false,locked=false;
+function accessScreen(){
+    hide();confirming=null;
+    el("toast").hidden=true;
+    el("sheet").replaceChildren();
+    el("sheet").inert=true;
+    el("nav").hidden=true;
+    el("nav").innerHTML="";
+    el("main").innerHTML=head("Доступ ограничен","")+
+        note("Магазин недоступен. Обратитесь в поддержку. Для проверки доступа подключитесь к интернету.")+
+        cta("Проверить доступ","accessCheck")+
+        Object.entries(Vault.accounts()).filter(([k])=>k!==Vault.slot).map(([k,name])=>
+            button("Войти в "+esc(name),"switchAccount",k,"full")).join("");
+}
+async function checkAccess(){
+    const d=Vault.data;
+    if(checkingAccess||!navigator.onLine||(!d?.auth&&!d?.accessKey))return;
+    checkingAccess=true;
+    try{
+        const result=await Network.api("access",d.accessKey?{key:d.accessKey}:{});
+        if(typeof result.blocked!=="boolean"||!/^[a-f0-9]{48}$/.test(result.key)||
+                (d.accessKey&&d.accessKey!==result.key)||Vault.data.bound!==d.bound)return;
+        if(!d.accessKey||result.blocked!==locked||!!d.accessBlocked!==result.blocked){
+            locked=result.blocked;
+            if(locked)accessScreen();
+            try{localStorage.setItem(lockKey,locked?"1":"0");}catch{}
+            await Vault.change(x=>{
+                x.accessKey=result.key;
+                x.accessBlocked=locked;
+            },{mark:false});
+            if(!locked){el("sheet").inert=false;el("nav").hidden=false;render();}
+        }
+    }catch{ /* Keep the last server verdict offline. */ }
+    finally{checkingAccess=false;}
+}
 function render() {
+    if(locked){accessScreen();return;}
     const s=store(),d=Vault.data;
     if(screen==="sell"&&mid&&cur().syncOwner&&!cur().teamId)screen="market";
     document.body.dataset.view=screen;
@@ -97,6 +134,10 @@ function refresh(){
 let dismissed=false;
 async function syncAll() {
     if(document.hidden||!Vault.data)return;
+    if(locked){await checkAccess();return;}
+    if(Vault.data.auth&&!Vault.data.accessKey)await checkAccess();
+    else checkAccess();
+    if(locked)return;
     const d=Vault.data,was=networkWarning;
     offline=!navigator.onLine;
     let failed=false,updated=false;
@@ -139,6 +180,11 @@ async function shell() {
     worker.postMessage("check",[pipe.port2]);
 }
 async function dispatch(a,k,x) {
+    if(locked){
+        if(a==="accessCheck"){await checkAccess();if(locked)toast("Доступ пока не подтверждён");}
+        else if(a==="switchAccount"&&k!==Vault.slot)await Vault.switchTo(k);
+        return;
+    }
     if(a==="dismiss"){hide();confirming=null;return;}
     if(a==="dismissAlert"){dismissed=true;render();return;}
     if(a==="low"){go("products");low=true;render();return;}
@@ -164,6 +210,7 @@ function listen() {
     });
     document.addEventListener("submit",e=>{
         e.preventDefault();
+        if(locked)return;
         const cb=UI.submit;
         if(!cb)return;
         guard(async()=>{
@@ -181,6 +228,10 @@ function listen() {
     });
     el("sheet").addEventListener("cancel",e=>{if(busy)e.preventDefault();else confirming=null;});
     window.addEventListener("offline",()=>{offline=true;refresh();});
+    window.addEventListener("storage",e=>{
+        if(e.key===lockKey&&e.newValue==="1"){locked=true;accessScreen();}
+        if(e.key===lockKey&&e.newValue==="0"&&locked)location.reload();
+    });
     window.addEventListener("online",()=>{offline=false;dismissed=false;refresh();syncAll();});
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncAll();});
     window.addEventListener("stale-shop",()=>toast("Другой экран изменил магазин. Откройте приложение заново"));
@@ -188,6 +239,7 @@ function listen() {
 (async()=>{
     try {
         await Vault.read();listen();offline=!navigator.onLine;
+        locked=!!Vault.data.accessBlocked||localStorage.getItem(lockKey)==="1";
         if(iosBrowser()&&!Vault.data.rev&&!sessionStorage.getItem("mh-add"))installInfo();
         if(sessionStorage.getItem("mh-add")){sessionStorage.removeItem("mh-add");go("account");}
         render();shell().catch(()=>toast("Не удалось сохранить приложение для работы без сети"));

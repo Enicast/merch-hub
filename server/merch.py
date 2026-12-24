@@ -39,6 +39,20 @@ CREATE TABLE IF NOT EXISTS codes (
 CREATE TABLE IF NOT EXISTS recovery (
     account TEXT PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, digest TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS suspensions (
+    account TEXT PRIMARY KEY REFERENCES accounts, created INTEGER NOT NULL, reason TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS access_keys (
+    account TEXT PRIMARY KEY REFERENCES accounts, handle TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS rescue (
+    account TEXT PRIMARY KEY REFERENCES accounts, digest TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS support_log (
+    id INTEGER PRIMARY KEY, created INTEGER NOT NULL, actor TEXT NOT NULL,
+    action TEXT NOT NULL, account TEXT REFERENCES accounts, reason TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS support_target ON support_log(account, id);
 CREATE TABLE IF NOT EXISTS throttle (
     bucket TEXT PRIMARY KEY, expires INTEGER NOT NULL, count INTEGER NOT NULL
 );
@@ -112,12 +126,46 @@ def capacity(db):
         raise Problem(507, "storage_full")
 
 
+def allowed(db, account):
+    if db.execute("SELECT 1 FROM suspensions WHERE account=?", (account,)).fetchone():
+        raise Problem(423, "account_suspended")
+
+
+def access_key(db, account):
+    row = db.execute("SELECT handle FROM access_keys WHERE account=?", (account,)).fetchone()
+    if row:
+        return row[0]
+    key = secrets.token_hex(24)
+    db.execute("INSERT INTO access_keys VALUES(?,?)", (account, key))
+    return key
+
+
+def access_status(db, auth, data):
+    # A handle can only check the lock on this installation, including after logout.
+    # It never grants access to the user's data or sessions.
+    handle = data.get("key")
+    if handle:
+        if not isinstance(handle, str) or not re.fullmatch(r"[a-f0-9]{48}", handle):
+            raise Problem(400, "invalid_field")
+        row = db.execute("SELECT account FROM access_keys WHERE handle=?", (handle,)).fetchone()
+    elif auth.startswith("Bearer ") and len(auth) <= 160:
+        row = db.execute("SELECT account FROM devices WHERE secret=?", (digest(auth[7:]),)).fetchone()
+    else:
+        row = None
+    if not row:
+        raise Problem(401, "login_required")
+    account = row[0]
+    blocked = db.execute("SELECT 1 FROM suspensions WHERE account=?", (account,)).fetchone()
+    return {"key": access_key(db, account), "blocked": bool(blocked)}
+
+
 def credential(db, account, user, name, now):
+    allowed(db, account)
     token, key = secrets.token_urlsafe(32), uuid.uuid4().hex
     db.execute("DELETE FROM devices WHERE account=? AND expires<=?", (account, now))
     db.execute("INSERT INTO devices VALUES(?,?,?,?,?,?)",
                (key, account, name, digest(token), now, now + 90 * 86400))
-    return {"token": token, "device": key, "login": user}
+    return {"token": token, "device": key, "login": user, "accessKey": access_key(db, account)}
 
 
 def recovery_digest(account, code):
@@ -127,6 +175,7 @@ def recovery_digest(account, code):
 
 
 def revoke_all(db, account):
+    db.execute("DELETE FROM rescue WHERE account=?", (account,))
     db.execute("DELETE FROM codes WHERE account=?", (account,))
     db.execute("DELETE FROM devices WHERE account=?", (account,))
     team.disconnect_all(db, account)
@@ -153,15 +202,25 @@ def register(db, data, now):
 def recover(db, data, now):
     name = login(data.get("login"))
     model = text(data.get("device"))
-    row = db.execute("""SELECT r.* FROM recovery r JOIN accounts a ON r.account=a.id
+    row = db.execute("""SELECT a.id,r.digest,t.digest AS temporary,t.expires FROM accounts a
+                        LEFT JOIN recovery r ON a.id=r.account LEFT JOIN rescue t ON a.id=t.account
                         WHERE a.login=?""", (name,)).fetchone()
-    if not row or not hmac.compare_digest(row["digest"], recovery_digest(row["account"], data.get("code"))):
+    if not row:
         raise Problem(401, "invalid_recovery")
-    user = row["account"]
+    user = row["id"]
+    candidate = recovery_digest(user, data.get("code"))
+    ordinary = hmac.compare_digest(row["digest"] or "", candidate)
+    temporary = hmac.compare_digest(row["temporary"] or "", candidate) and row["expires"] > now
+    if not ordinary and not temporary:
+        raise Problem(401, "invalid_recovery")
+    allowed(db, user)
     new = recovery_digest(user, data.get("recovery"))
-    if new == row["digest"]:
+    if new in (row["digest"], row["temporary"]):
         raise Problem(400, "replace_code")
-    db.execute("UPDATE recovery SET digest=? WHERE account=?", (new, user))
+    db.execute("INSERT OR REPLACE INTO recovery VALUES(?,?)", (user, new))
+    if temporary:
+        db.execute("INSERT INTO support_log(created,actor,action,account,reason) VALUES(?,?,?,?,?)",
+                   (now, "account", "redeemed", user, ""))
     revoke_all(db, user)
     return credential(db, user, name, model, now)
 
@@ -190,6 +249,7 @@ def authenticate(db, header, now):
                         WHERE d.secret=? AND d.expires>?""", (digest(header[7:]), now)).fetchone()
     if row is None:
         raise Problem(401, "login_required")
+    allowed(db, row["account"])
     db.execute("UPDATE devices SET seen=? WHERE id=?", (now, row["id"]))
     return row
 
@@ -293,6 +353,8 @@ def dispatch(db, method, path, auth, data, now):
     if method == "GET" and path == "/health":
         db.execute("SELECT 1 FROM accounts LIMIT 1")
         return {"status": "ok"}
+    if method == "POST" and path == "/access":
+        return access_status(db, auth, data)
     if method == "POST" and path == "/register":
         return register(db, data, now)
     if method == "POST" and path == "/recover":
@@ -312,6 +374,7 @@ def dispatch(db, method, path, auth, data, now):
                 "devices": rows(db, """SELECT id,name,seen,expires FROM devices WHERE account=? AND expires>?
                                        ORDER BY seen DESC""", user, now)}
     if path == "/recovery" and method == "POST":
+        db.execute("DELETE FROM rescue WHERE account=?", (user,))
         db.execute("INSERT OR REPLACE INTO recovery VALUES(?,?)", (user, recovery_digest(user, data.get("recovery"))))
         return {"changed": True}
     if path == "/code" and method == "POST":
@@ -408,7 +471,7 @@ def create_app(path=DB):
                      "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")])
                 return [body]
             public = method == "POST" and route in ("/register","/recover","/login","/assist")
-            if length < 0 or length > LIMIT or (public and length > 2048):
+            if length < 0 or length > LIMIT or ((public or route == "/access") and length > 2048):
                 raise Problem(413, "too_large")
             if method in ("POST", "PUT") and env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
                 raise Problem(415, "expected_json")
@@ -457,6 +520,8 @@ def backup(path, target):
             clean.execute("DELETE FROM codes")
             clean.execute("DELETE FROM devices")
             clean.execute("DELETE FROM throttle")
+            if clean.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rescue'").fetchone():
+                clean.execute("DELETE FROM rescue")
             team.clean_backup(clean)
             clean.commit()
             clean.execute("PRAGMA journal_mode=DELETE")

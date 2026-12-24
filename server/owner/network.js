@@ -1,7 +1,7 @@
 "use strict";
 const Network = (() => {
     const base=new URL("../",location.href), rooms=new Map(),jobs=new Map();
-    const errors={changed_choice:"Запись уже изменилась. Снова откройте сверку",invalid_sync:"Нужно проверить данные магазина",outdated_replica:"Обмен приостановлен. Проверьте копию на устройстве",invalid_login:"Проверьте логин",invalid_code:"Проверьте одноразовый код и логин",login_required:"Войдите заново",
+    const errors={account_suspended:"Доступ к аккаунту ограничен. Обратитесь в поддержку.",changed_choice:"Запись уже изменилась. Снова откройте сверку",invalid_sync:"Нужно проверить данные магазина",outdated_replica:"Обмен приостановлен. Проверьте копию на устройстве",invalid_login:"Проверьте логин",invalid_code:"Проверьте одноразовый код и логин",login_required:"Войдите заново",
         login_taken:"Логин занят",invalid_recovery:"Проверьте резервный код",stale_revision:"Версия на сервере изменилась. Обновите список копий",
         helpers_active:"Попросите помощников отправить чеки и завершить смены",ended:"Общая смена закрыта",
         too_large:"Копия больше 8 МБ. Сохраните файл",invalid_market:"Проверьте состав маркета",invalid_image:"Проверьте фотографии",

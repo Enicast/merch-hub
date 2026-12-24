@@ -21,6 +21,33 @@ services:
     networks:
       edge:
         aliases: [merch-hub-api]
+  admin:
+    build: .
+    command: ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--umask", "63", "--timeout", "30", "admin:create_app()"]
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "10001:10001"
+    mem_limit: 256m
+    pids_limit: 32
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    volumes:
+      - ./data:/data
+      - ./control:/control
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8000/merch-admin/',headers={'Host':'www.enicaster.ru'}),timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 8s
+    networks:
+      edge:
+        aliases: [merch-hub-admin]
   backup:
     build: .
     command: ["python", "backup.py"]

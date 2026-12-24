@@ -61,6 +61,7 @@ const UI=(()=>{
     }
     function hide(){document.body.append(el("toast"));el("sheet").close();submit=null;}
     function modal(title,body,save,label="Сохранить") {
+        if(el("sheet").inert)return;
         const node=el("sheet");
         document.body.append(el("toast"));el("toast").hidden=true;
         submit=save;
@@ -71,6 +72,7 @@ const UI=(()=>{
         node.querySelector("header button").focus({preventScroll:true});
     }
     function download(name,blob) {
+        if(el("sheet").inert)return;
         const a=document.createElement("a");
         a.href=URL.createObjectURL(blob);a.download=name;
         document.body.append(a);a.click();a.remove();

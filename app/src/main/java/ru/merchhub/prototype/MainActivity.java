@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
 
     private String slot="";
     ShopExchange exchange;
+    private AccountAccess access;
 
     // Pin the activity (including late network callbacks) to its original account.
     // Empty suffix keeps existing installations and credentials in place.
@@ -157,6 +158,7 @@ public class MainActivity extends Activity {
         market = new MarketMode(this,bundle);
         team = new TeamSync(this);
         exchange = new ShopExchange(this);
+        access = new AccountAccess(this);
         shelves = new ShelvesScreen(this,bundle);
         supply = new SupplyScreen(this,bundle);
         if (bundle!=null) {
@@ -184,11 +186,14 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        access.start();
+        if(access.blocked())return;
         UpdateChecker.resume(this);
         team.start();
         exchange.start();
     }
     @Override protected void onPause() {
+        access.stop();
         exchange.pause();
         team.pause();
         UpdateChecker.pause(this);
@@ -496,6 +501,14 @@ public class MainActivity extends Activity {
     }
     private String helperOrigin="more";
     public void showPage(String key) {
+        if(access!=null && access.blocked()){
+            shared=null;
+            body.removeAllViews();
+            navigation.removeAllViews();
+            navigation.setVisibility(View.GONE);
+            body.addView(access.screen());
+            return;
+        }
         if ("helper".equals(key) && !"helper".equals(current))
             helperOrigin="markets".equals(current) ? "markets" : "more";
         current = key;
@@ -891,6 +904,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {ui.toast("Не удалось подготовить таблицу");}
     }
     @Override public void onBackPressed() {
+        if(access.blocked()){finish();return;}
         if (shared!=null && shared.back()) return;
         if ("helper".equals(current)) {showPage(helperOrigin);return;}
         if ("cloud".equals(current)) {showPage("account");return;}

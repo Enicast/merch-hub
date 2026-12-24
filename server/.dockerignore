@@ -13,3 +13,8 @@
 !owner/**
 !shop_sync.py
 !test_shop_sync.py
+!console/
+!console/**
+!support.py
+!admin.py
+!test_admin.py
