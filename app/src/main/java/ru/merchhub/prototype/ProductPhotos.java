@@ -19,7 +19,6 @@ final class ProductPhotos {
     private final LruCache<String,Bitmap> cache = new LruCache<String,Bitmap>(12 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
     };
-    private Bitmap samples;
 
     ProductPhotos(MainActivity a) { this.a = a; }
 
@@ -32,10 +31,10 @@ final class ProductPhotos {
         tile.setContentDescription("Фото не добавлено");
         if (file == null || file.isEmpty()) return tile;
         ImageView image = new ImageView(a);
-        image.setScaleType(file.startsWith("demo:") ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.addView(image,new FrameLayout.LayoutParams(-1,-1));
-        String key = file + (file.startsWith("demo:") ? "" : "/" + size);
+        String key = file + "/" + size;
         Bitmap existing = cache.get(key);
         if (existing != null) display(tile,image,existing);
         else {
@@ -71,12 +70,7 @@ final class ProductPhotos {
     Bitmap read(String file, int size) {
         if (file.matches("preview-[a-f0-9]{32}-[0-9]{1,4}[.]jpg"))
             return BitmapFactory.decodeFile(new java.io.File(a.getNoBackupFilesDir(),file).getPath());
-        if (!file.matches("demo:[0-8]")) return a.loadPhoto(file,Math.min(1000,a.dp(size)));
-        if (samples == null) samples = BitmapFactory.decodeResource(a.getResources(),R.drawable.demo_products);
-        if (samples == null) return null;
-        int n = file.charAt(5) - '0';
-        int w = samples.getWidth()/3, h = samples.getHeight()/3;
-        return Bitmap.createBitmap(samples,(n%3)*w+1,(n/3)*h+1,w-2,h-2);
+        return a.loadPhoto(file,Math.min(1000,a.dp(size)));
     }
 
     void close() {

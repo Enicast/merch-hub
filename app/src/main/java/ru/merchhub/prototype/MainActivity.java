@@ -121,9 +121,19 @@ public class MainActivity extends Activity {
                 | (android.os.Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
         if (bundle != null) { pendingExport=bundle.getString("pendingExport"); current=bundle.getString("current", "home"); }
         try {
-            String saved=getSharedPreferences(STORE, MODE_PRIVATE).getString("data", null);
-            data=saved==null ? (slot.isEmpty()?demo():new JSONObject()) : new JSONObject(saved);
-        } catch (Exception e) { dataReadable=false; data=demo(); Toast.makeText(this,"Не удалось прочитать данные, показаны примеры",Toast.LENGTH_LONG).show(); }
+            String saved=ledger().getString("data",null);
+            data=saved==null ? StoreStart.empty() : new JSONObject(saved);
+            if (saved!=null && saved.contains("demo:") && StoreStart.retireSamples(data)) {
+                if (!ledger().edit().putString("data",data.toString()).commit()) {
+                    dataReadable=false;
+                    Toast.makeText(this,"Не удалось сохранить магазин. Проверьте свободное место.",Toast.LENGTH_LONG).show();
+                }
+            }
+        } catch (Exception e) {
+            dataReadable=false;
+            data=StoreStart.empty();
+            Toast.makeText(this,"Не удалось прочитать магазин. Запись отключена, исходные данные сохранены.",Toast.LENGTH_LONG).show();
+        }
         try {
             tags = ProductTags.load(data);
         } catch (JSONException e) {
@@ -318,7 +328,6 @@ public class MainActivity extends Activity {
         return new File(photoDir(),filename);
     }
     boolean hasPhoto(String file) {
-        if (file.matches("demo:[0-8]")) return true;
         File image=productPhotoFile(file);
         return image!=null && image.isFile() && image.length()>0;
     }
@@ -373,23 +382,6 @@ public class MainActivity extends Activity {
     String dateAfter(int days){Calendar c=Calendar.getInstance();c.add(Calendar.DAY_OF_YEAR,days);return new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(c.getTime());}
     String day(String iso){try{return new SimpleDateFormat("d MMM yyyy",new Locale("ru")).format(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(iso));}catch(Exception e){return iso==null||iso.isEmpty()?"не указана":iso;}}
     private JSONObject obj(Object... values){JSONObject o=new JSONObject();try{for(int i=0;i<values.length;i+=2)o.put((String)values[i],values[i+1]);}catch(JSONException ignored){}return o;}
-    private JSONArray arr(Object... values){JSONArray a=new JSONArray();for(Object o:values)a.put(o);return a;}
-    private JSONObject demo(){
-        JSONObject d=obj();
-        try {
-            d.put("products",arr(
-                obj("id","p1","name","Кот в листьях","shelfName","Стикер «Кот в листьях»","cost",45,"price",99,"stock",24,"status","В наличии","photoFile","demo:0"),
-                obj("id","p2","name","Веточка","shelfName","Значок «Веточка»","cost",120,"price",299,"stock",2,"status","В наличии","photoFile","demo:1"),
-                obj("id","p3","name","Закат","shelfName","Открытка «Закат»","cost",35,"price",150,"stock",12,"status","В наличии","photoFile","demo:4"),
-                obj("id","p4","name","Лес","shelfName","Кружка «Лес»","cost",350,"price",799,"stock",3,"status","В наличии","photoFile","demo:2"),
-                obj("id","p5","name","Ветви","shelfName","Шопер «Ветви»","cost",340,"price",1190,"stock",4,"status","В наличии","photoFile","demo:3")));
-            d.put("shelves",arr(obj("id","s1","name","Кофе и мерч","city","Москва","contact","","commission",15,"columns","Название,Количество,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p1","p2"),"payments",arr()),obj("id","s2","name","Арт-лавка","city","Санкт-Петербург","contact","","commission",20,"columns","Товар,Штук,Цена","mapping",arr("shelfName","quantity","price"),"usual",arr("p3"),"payments",arr())));
-            d.put("markets",arr(obj("id","m1","name","Городской маркет","city","Москва","date",dateAfter(25),"deadline",dateAfter(14),"reminder",7,"submitted",false,"accepted",false,"paid",false,"revenue",0,"salesDone",false)));
-            d.put("suppliers",arr(obj("id","t1","name","ПринтЛес","what","Открытки, стикеры","contact","","vk","")));
-            d.put("orders",arr(obj("id","o1","name","Весенний коллект","status","Идёт набор","participants",12,"deadline",dateAfter(20),"layouts","","supplier","ПринтЛес")));
-            d.put("production",arr()); d.put("supplies",arr()); d.put("lowThreshold",5);
-        }catch(JSONException ignored){}return d;
-    }
     public JSONArray items(String key){JSONArray a=data.optJSONArray(key);if(a==null){a=new JSONArray();try{data.put(key,a);}catch(JSONException ignored){}}return a;}
     JSONArray visible(String key) {return Archive.visible(items(key));}
 

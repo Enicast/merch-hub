@@ -72,6 +72,23 @@ final class TodayScreen extends StoreUi {
         if (mode()==1 || (mode()==0 && summary.market)) revenue(page,summary);
         gap(page,16);
         JSONArray sessions=a.visible("markets");
+        if (a.readable() && !a.sales().hasItems() && sessions.length()==0
+                && a.visible("products").length()==0 && a.visible("shelves").length()==0
+                && a.items("receipts").length()==0 && a.visible("orders").length()==0) {
+            LinearLayout welcome=group();
+            pad(welcome,18,18);
+            welcome.addView(text("С чего начнём?",22,INK,true));
+            gap(welcome,6);
+            welcome.addView(text("Добавьте первый товар или подключите магазин с другого устройства.",15,MUTED,false));
+            gap(welcome,16);
+            welcome.addView(button("Добавить первый товар",true,
+                    () -> a.productDialog(null,() -> a.selectTab("products"))));
+            gap(welcome,8);
+            welcome.addView(button(new CloudSession(a).present() ? "Устройства и копии" : "Войти в аккаунт",
+                    false,() -> a.showPage("cloud")));
+            page.addView(welcome);
+            return scroll(page);
+        }
         boolean trading=false;
         for (int i=0;i<sessions.length();i++) {
             JSONObject m=sessions.optJSONObject(i);
